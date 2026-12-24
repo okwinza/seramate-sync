@@ -1,0 +1,20 @@
+## Interface: 120007, 120100, 120107
+## Title: Seramate Sync
+## Notes: Shares your character, PvP ratings, gear, party and match results with the Seramate desktop app.
+## Author: Seramate
+## Version: @project-version@
+## SavedVariables: SeramateSyncDB
+## X-Website: https://seramate.com
+
+Core\util.lua
+Core\json.lua
+Core\codec.lua
+Core\strip.lua
+Core\collect.lua
+Collect\character.lua
+Collect\equipment.lua
+Collect\pvp.lua
+Collect\party.lua
+Collect\match.lua
+Core\sync.lua
+Core\init.lua

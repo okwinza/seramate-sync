@@ -1,0 +1,12 @@
+package-as: SeramateSync
+
+# Repo-only files that must not ship inside the addon.
+ignore:
+  - "*.md"
+  - .github
+  - .luacheckrc
+  - docs
+  - tests
+  - tools
+
+enable-nolib-creation: no
