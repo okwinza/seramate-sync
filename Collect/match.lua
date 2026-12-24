@@ -137,14 +137,15 @@ local function is(fn)
 end
 
 local function matchMode(players)
-	if is(C_PvP.IsInBrawl) then
-		return "brawl"
-	elseif is(C_PvP.IsRatedSoloShuffle) then
+	-- Shuffle and blitz began as brawls, so ask for the rated modes first.
+	if is(C_PvP.IsRatedSoloShuffle) then
 		return "shuffle"
 	elseif is(C_PvP.IsRatedSoloRBG) then
 		return "blitz"
 	elseif is(C_PvP.IsRatedBattleground) then
 		return "rbg"
+	elseif is(C_PvP.IsInBrawl) then
+		return "brawl"
 	elseif is(IsArenaSkirmish) then
 		return "skirmish"
 	elseif is(C_PvP.IsRatedArena) then

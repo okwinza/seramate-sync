@@ -52,6 +52,7 @@ return function(t)
 		GetTeamInfo = function(team) return { name = "", size = 2, rating = 2400, ratingNew = 2388, ratingMMR = 2450 + team } end,
 		IsMatchComplete = function() return complete end,
 		IsRatedArena = function() return rated == "arena" end,
+		IsInBrawl = function() return rated ~= "arena" end,
 		IsRatedSoloShuffle = function() return rated == "shuffle" end,
 	}
 
