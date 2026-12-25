@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- Turns Advanced Combat Logging on by itself, so matches include positions and health. `/ssync log off` disables
+  that too.
+
 ## 0.1.0
 
 First release.

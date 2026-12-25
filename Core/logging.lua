@@ -15,8 +15,21 @@ local function inArena()
 	return Util.str(kind) == "arena"
 end
 
+local function isAdvanced()
+	return Util.plain(Util.call(C_CVar.GetCVarBool, "advancedCombatLogging")) and true or false
+end
+
+-- Without it the log has no positions or health, and nothing can add them later. The setting asks the
+-- server for that data, so turn it on at login and not only once an arena has begun.
+local function turnAdvancedOn()
+	if not isAdvanced() then
+		Util.call(C_CVar.SetCVar, "advancedCombatLogging", "1")
+	end
+end
+
+-- Only when the game didn't let us turn it on.
 local function advancedNote()
-	if Util.call(C_CVar.GetCVarBool, "advancedCombatLogging") then
+	if isAdvanced() then
 		return ""
 	end
 	return ". Advanced Combat Logging is off, turn it on in Options > Network for full match data"
@@ -57,6 +70,9 @@ end
 
 -- Call after every loading screen, once saved variables are ready.
 function Logging.update()
+	if isEnabled() then
+		turnAdvancedOn()
+	end
 	if isEnabled() and inArena() then
 		start()
 	else

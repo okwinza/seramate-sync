@@ -19,7 +19,8 @@ addon started is left running.
 2. Unzip it into `World of Warcraft/_retail_/Interface/AddOns/`.
 3. Restart the game. `/reload` doesn't find new addons.
 
-For full match data, turn on Advanced Combat Logging in the game's Options, under Network.
+The addon also turns on Advanced Combat Logging (Options > Network), which adds positions and health to the log.
+It stays on when you leave the arena. `/ssync log off` keeps the addon from changing it.
 
 ## Commands
 

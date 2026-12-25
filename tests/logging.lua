@@ -1,7 +1,7 @@
 -- Combat logging in arenas, against a client that remembers whether it is logging.
 return function(t)
 	local ns = t.ns
-	local logging, kind, advanced, broken = false, "none", true, false
+	local logging, kind, advanced, locked, broken = false, "none", true, false, false
 	local printed = {}
 
 	LoggingCombat = function(state)
@@ -11,7 +11,17 @@ return function(t)
 		return logging
 	end
 	IsInInstance = function() return kind ~= "none", kind end
-	C_CVar = { GetCVarBool = function(name) return name == "advancedCombatLogging" and advanced end }
+	C_CVar = {
+		GetCVarBool = function(name) return name == "advancedCombatLogging" and advanced end,
+		SetCVar = function(name, value)
+			if locked then
+				return false
+			end
+			t.eq("changes only the advanced setting", name, "advancedCombatLogging")
+			advanced = value == "1"
+			return true
+		end,
+	}
 	ns.Util.print = function(line) printed[#printed + 1] = line end
 
 	-- As saved by a version without this feature.
@@ -74,7 +84,21 @@ return function(t)
 	broken = false
 	enter("none")
 
+	local said = #printed
 	advanced = false
+	enter("none")
+	t.eq("turns advanced logging on before any arena", advanced, true)
+	t.eq("without a word", #printed, said)
+
+	Logging.setEnabled(false)
+	advanced = false
+	enter("arena")
+	t.eq("leaves the setting alone when switched off", advanced, false)
+	enter("none")
+	Logging.setEnabled(true)
+	t.eq("switching it on turns advanced logging on too", advanced, true)
+
+	advanced, locked = false, true -- the game refuses the change
 	enter("arena")
 	t.check("points out missing advanced logging", printed[#printed]:find("Advanced Combat Logging is off", 1, true))
 	t.check("status shows it", Logging.status():find("on, logging now. Advanced", 1, true))
