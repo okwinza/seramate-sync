@@ -99,7 +99,18 @@ return function(t)
 	ns.Collect.register({ id = "match", events = { "MATCH" }, history = "endedAt", collect = function() return game end })
 	ns.Collect.register({ id = "broken", collect = function() error("boom") end })
 
+	local arena, logging = false, false
+	IsInInstance = function() return arena, arena and "arena" or "none" end
+	LoggingCombat = function(state)
+		if state ~= nil then
+			logging = state
+		end
+		return logging
+	end
+	C_CVar = { GetCVarBool = function() return true end }
+
 	t.load("Core/sync.lua")
+	t.load("Core/logging.lua")
 	t.load("Core/init.lua")
 
 	-- Message text of a single-frame message.
@@ -274,6 +285,17 @@ return function(t)
 
 	local printed = {}
 	local realPrint = print
+	print = function() end
+	arena = true
+	fire("PLAYER_ENTERING_WORLD")
+	t.eq("entering an arena starts the combat log", logging, true)
+	SlashCmdList.SERAMATESYNC("log off")
+	t.eq("the command stops it", logging, false)
+	SlashCmdList.SERAMATESYNC("log on")
+	t.eq("and starts it", logging, true)
+	arena = false
+	fire("PLAYER_ENTERING_WORLD")
+	t.eq("leaving stops it", logging, false)
 	print = function(line) printed[#printed + 1] = line end
 	SlashCmdList.SERAMATESYNC("")
 	print = realPrint

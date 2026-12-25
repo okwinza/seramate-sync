@@ -61,7 +61,8 @@ UTF-8 JSON:
 ```lua
 SeramateSyncDB = {
   v = 1,
-  settings = { strip = true },
+  settings = { strip = true, arenaLog = true }, -- a missing arenaLog means true
+  startedLog = true, -- only while a combat log that the addon started is running
   characters = {
     ["Player-1403-0A1B2C3D"] = {
       pvp = { session = "9f3a01c2", rev = 3, at = 1766600000, json = "{...}" },

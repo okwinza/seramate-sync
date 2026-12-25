@@ -1,7 +1,7 @@
 -- Runs under plain Lua 5.1 from the repo root: lua tests/run.lua
 -- Each suite gets its own namespace and stubs the game functions it needs.
 
-local SUITES = { "core", "strip", "pvp_party", "character_equipment", "match", "sync" }
+local SUITES = { "core", "strip", "pvp_party", "character_equipment", "match", "logging", "sync" }
 
 local passed, failed = 0, 0
 

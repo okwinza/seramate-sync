@@ -1,6 +1,6 @@
 local _, ns = ...
 
-local Sync, Collect, Util = ns.Sync, ns.Collect, ns.Util
+local Sync, Collect, Logging, Util = ns.Sync, ns.Collect, ns.Logging, ns.Util
 
 local unknownEvents = {}
 
@@ -47,6 +47,7 @@ end
 function handlers.PLAYER_ENTERING_WORLD()
 	Sync.setInWorld(true)
 	Sync.markAll()
+	Logging.update()
 end
 
 handlers.PLAYER_LEAVING_WORLD = Sync.leaveWorld
@@ -74,14 +75,19 @@ SlashCmdList.SERAMATESYNC = function(input)
 		Sync.markAll()
 		Sync.resend()
 		Util.print("reading everything again; " .. Sync.status()[1])
+	elseif command == "log on" or command == "log off" then
+		Logging.setEnabled(command == "log on")
+		Util.print(Logging.status())
 	elseif command == "" then
 		for _, line in ipairs(Sync.status()) do
 			Util.print(line)
 		end
+		Util.print(Logging.status())
 		if #unknownEvents > 0 then
 			Util.print("events this client doesn't have: " .. table.concat(unknownEvents, ", "))
 		end
 	else
-		Util.print("/ssync shows status, /ssync now sends everything again, /ssync on|off toggles the strip")
+		Util.print("/ssync shows status, /ssync now sends everything again, /ssync on|off toggles the strip, "
+			.. "/ssync log on|off toggles the combat log in arenas")
 	end
 end
