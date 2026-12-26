@@ -83,6 +83,7 @@ end
 
 ns.Collect.register({
 	id = "equipment",
+	saveOnly = true,
 	events = {
 		"PLAYER_EQUIPMENT_CHANGED",
 		"ITEM_DATA_LOAD_RESULT",

@@ -28,6 +28,7 @@ return function(t)
 	local function character()
 		assert(loadfile("Collect/character.lua"))("SeramateSync", ns)
 		local collect = ns.Collect.sections.character.collect
+		local itemLevel = ns.Collect.sections.itemLevel.collect
 
 		local staged = false
 		local build = "BUILD-A"
@@ -70,7 +71,13 @@ return function(t)
 		eq("role", data.role, "DAMAGER")
 		eq("class token, not the localised name", data.class, "MAGE")
 		eq("PvP talents are sorted", Json.encode(data.pvpTalents), "[10,20,30]")
-		eq("item levels are rounded", Json.encode(data.itemLevel), '{"equipped":279.5,"overall":280.12,"pvp":298}')
+		eq("item levels are rounded", Json.encode(itemLevel()), '{"equipped":279.5,"overall":280.12,"pvp":298}')
+		check("gear can't change the character", not Json.encode(data):find("279.5", 1, true))
+		local shown = {}
+		for _, id in ipairs(ns.Collect.order) do
+			shown[#shown + 1] = not ns.Collect.sections[id].saveOnly and id or nil
+		end
+		eq("only the character goes on the strip", table.concat(shown, ","), "character")
 		eq("loot spec 0 means none", data.lootSpec, nil)
 		eq("title 0 means none", data.title, nil)
 		check("guild name still loading", data.inGuild == true and data.guild == nil)
@@ -96,7 +103,7 @@ return function(t)
 		data = collect()
 		check("secret values are dropped", data.sex == nil and data.title == nil and data.classId == nil
 			and data.class == "MAGE")
-		eq("secret averages are dropped", Json.encode(data.itemLevel), '{"pvp":298}')
+		eq("secret averages are dropped", Json.encode(itemLevel()), '{"pvp":298}')
 
 		stub("UnitGUID", returns(SECRET))
 		eq("no section without a GUID", collect(), nil)

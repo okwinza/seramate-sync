@@ -1,12 +1,11 @@
 # Seramate Sync protocol, version 1
 
-WoW addons have no network and no file access. Seramate Sync sends data out in two ways, both
-carrying the same sections:
+WoW addons have no network and no file access, so Seramate Sync sends data out in two ways:
 
-| Channel | When | Use |
-|---|---|---|
-| Pixel strip | Live, within seconds of a change | The desktop app captures the game window's top-left corner |
-| SavedVariables | Written by the game on logout and `/reload` | Catches up on what the strip missed, except changes in the last second before |
+| Channel | Sections | When | Use |
+|---|---|---|---|
+| Pixel strip | `character` and `match` | Live, within seconds of a change | The desktop app captures the game window's top-left corner |
+| SavedVariables | All | Written by the game on logout and `/reload` | Catches up on what the strip missed, except changes in the last second before |
 
 Data only goes out. Frame kinds other than `1` are reserved for the inbound direction.
 
@@ -33,7 +32,7 @@ Bits are packed most significant first into frames:
 | 10 | n | Payload |
 | 10+n | 4 | Adler-32 over bytes 2 to 9+n, big-endian |
 
-There is no acknowledgement. Frames repeat, and every section is sent again periodically, so a reader
+There is no acknowledgement. Frames repeat, and both sections are sent again every five minutes, so a reader
 drops frames that fail the checksum and waits for the next pass.
 
 Join payloads of the same message id in part order, then decode the result: a part can end in the middle of
@@ -131,10 +130,15 @@ Specs of the other members need an inspect, so they are left out. This is the pa
 | `heroTalent` | number | Active hero talent tree id |
 | `loadout` | string | Talent import string of the applied build |
 | `pvpTalents` | array | Selected PvP talent ids, sorted |
-| `itemLevel` | object | `overall`, `equipped`, `pvp` |
 | `inGuild`, `guild` | boolean, string | `inGuild` without `guild` means the name hasn't loaded yet |
 | `title` | number | Current title id |
 | `client` | object | `version`, `build`, `interface`, `locale` |
+
+### `itemLevel`
+
+| Field | Type | Meaning |
+|---|---|---|
+| `overall`, `equipped`, `pvp` | number | Averages, to two decimals. Part of `character` before 0.1.2 |
 
 ### `equipment`
 

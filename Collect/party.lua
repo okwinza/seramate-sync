@@ -73,6 +73,7 @@ local PARTY = { "party1", "party2", "party3", "party4" }
 
 ns.Collect.register({
 	id = "party",
+	saveOnly = true,
 	events = {
 		"GROUP_ROSTER_UPDATE",
 		"GROUP_LEFT",

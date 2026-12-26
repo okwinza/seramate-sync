@@ -35,10 +35,10 @@ It stays on when you leave the arena. `/ssync log off` keeps the addon from chan
 
 Addons can't use the network or write files, so the data leaves the game in two ways:
 
-- **Pixel strip**: a small block of colored cells in the game window's top-left corner, shown for a few
-  seconds after something changes. It can be read off the screen while the game runs windowed or
-  borderless, with nothing covering that corner.
-- **SavedVariables**: the same data, written by the game on logout and `/reload`, also with the strip off.
+- **Pixel strip**: your character and the last match, as a small block of colored cells in the game window's
+  top-left corner. It shows for a second or more after one of them changes, and briefly every five minutes. It
+  can be read off the screen while the game runs windowed or borderless, with nothing covering that corner.
+- **SavedVariables**: everything, written by the game on logout and `/reload`, also with the strip off.
 
 Nothing is collected or shown in combat, encounters, keystones or PvP matches. Changes wait until they end.
 

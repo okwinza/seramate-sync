@@ -132,7 +132,7 @@ local function update(id)
 	else
 		db.characters[guid][id] = entry
 	end
-	if db.settings.strip then
+	if db.settings.strip and not section.saveOnly then
 		enqueue(id, Sync.PASSES)
 	end
 end
@@ -221,7 +221,7 @@ function Sync.resend()
 		queued[item.id] = true
 	end
 	for _, id in ipairs(Collect.order) do
-		if current[id] and not queued[id] then
+		if current[id] and not queued[id] and not Collect.sections[id].saveOnly then
 			enqueue(id, 1)
 		end
 	end

@@ -133,6 +133,7 @@ end)
 
 ns.Collect.register({
 	id = "pvp",
+	saveOnly = true,
 	events = {
 		"PVP_RATED_STATS_UPDATE",
 		"ARENA_SEASON_WORLD_STATE",

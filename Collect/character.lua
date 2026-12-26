@@ -58,7 +58,6 @@ local function collect()
 	local _, class, classId = call(UnitClass, "player")
 	local _, race, raceId = call(UnitRace, "player")
 	local spec, role = Util.specialization()
-	local overall, equipped, pvp = call(GetAverageItemLevel)
 	local version, build, _, interface = call(GetBuildInfo)
 
 	return {
@@ -80,11 +79,6 @@ local function collect()
 		heroTalent = positive(call(ClassTalents.GetActiveHeroTalentSpec)),
 		loadout = loadout(ClassTalents, Traits),
 		pvpTalents = pvpTalents(Spec),
-		itemLevel = {
-			overall = round(overall),
-			equipped = round(equipped),
-			pvp = round(pvp),
-		},
 		-- The name loads after login, so inGuild without a guild means "not known yet".
 		inGuild = bool(call(IsInGuild)),
 		guild = str((call(GetGuildInfo, "player"))),
@@ -110,7 +104,6 @@ ns.Collect.register({
 		"TRAIT_CONFIG_LIST_UPDATED",
 		"TRAIT_CONFIG_UPDATED",
 		"ACTIVE_COMBAT_CONFIG_CHANGED",
-		"PLAYER_AVG_ITEM_LEVEL_UPDATE",
 		"PLAYER_GUILD_UPDATE",
 		"KNOWN_TITLES_UPDATE",
 	},
@@ -120,4 +113,16 @@ ns.Collect.register({
 		UNIT_NAME_UPDATE = { "player" },
 	},
 	collect = collect,
+})
+
+-- On its own, because gear swaps and loot change it, and that shouldn't put the character on the strip.
+ns.Collect.register({
+	id = "itemLevel",
+	saveOnly = true,
+	events = { "PLAYER_AVG_ITEM_LEVEL_UPDATE" },
+	collect = function()
+		local overall, equipped, pvp = call(GetAverageItemLevel)
+		local data = { overall = round(overall), equipped = round(equipped), pvp = round(pvp) }
+		return next(data) and data
+	end,
 })

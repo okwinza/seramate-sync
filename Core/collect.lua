@@ -7,6 +7,7 @@ local _, ns = ...
 --   request  optional; asks the server for data that arrives later through one of the events
 --   collect  returns a table for Json.encode, or nil while the data isn't available yet
 --   history  optional; name of the field that identifies one entry. Saves a list instead of the last state
+--   saveOnly optional; true keeps it off the strip, for data the desktop app doesn't need live
 -- Sections are only collected outside combat and PvP matches (see sync.lua).
 local Collect = { sections = {}, order = {} }
 ns.Collect = Collect

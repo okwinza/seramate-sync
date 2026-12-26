@@ -97,6 +97,8 @@ return function(t)
 	})
 	local game = nil
 	ns.Collect.register({ id = "match", events = { "MATCH" }, history = "endedAt", collect = function() return game end })
+	local bags = { items = 1 }
+	ns.Collect.register({ id = "bags", events = { "BAGS" }, saveOnly = true, collect = function() return bags end })
 	ns.Collect.register({ id = "broken", collect = function() error("boom") end })
 
 	local arena, logging = false, false
@@ -134,6 +136,14 @@ return function(t)
 	local saved = SeramateSyncDB.characters["Player-1-AB"]
 	t.eq("saved for the fallback", saved.gear.json, '{"ilvl":1}')
 	t.eq("missing data isn't saved", saved.pvp, nil)
+	t.eq("a save-only section is saved", saved.bags.json, '{"items":1}')
+
+	shown = {}
+	bags = { items = 2 }
+	fire("BAGS")
+	advance(20)
+	t.eq("and its changes too", saved.bags.json, '{"items":2}')
+	t.eq("but never shown", #shown, 0)
 
 	shown = {}
 	rating = 2400
