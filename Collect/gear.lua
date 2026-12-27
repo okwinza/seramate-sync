@@ -1,11 +1,12 @@
 local _, ns = ...
 
-local Util, Json = ns.Util, ns.Json
+local Util = ns.Util
 local str, num, bool, call = Util.str, Util.num, Util.bool, Util.call
 
--- 4 is the shirt and 19 the tabard. 18, the old ranged slot, is unused.
-local SLOTS = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19 }
-local MAX_GEMS = 4
+-- What the character wears, as short as possible: the longer the message, the taller the strip.
+
+-- Without 4, the shirt, and 19, the tabard.
+local SLOTS = { 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 }
 
 -- Every answer to a load request triggers another collect, so an item that never loads would
 -- keep that going forever without a limit.
@@ -20,15 +21,17 @@ local function requestItem(Item, id)
 	end
 end
 
-local function gems(Item, itemString)
-	local out = {}
-	for i = 1, MAX_GEMS do
-		local id = num(call(Item.GetItemGemID, itemString, i))
-		if id and id > 0 then
-			out[#out + 1] = id
-		end
+-- The item string without "item:", trailing colons, and what doesn't describe the item: its unique id, the
+-- player's level and spec (they would send everything again when the spec changes), and who crafted it.
+local function shorten(itemString)
+	local parts = {}
+	for part in (itemString .. ":"):gmatch("(.-):") do
+		parts[#parts + 1] = part:find("^Player%-") and "" or part
 	end
-	return #out > 0 and out or nil
+	for i = 9, math.min(11, #parts) do
+		parts[i] = ""
+	end
+	return (table.concat(parts, ":", 2):gsub(":+$", ""))
 end
 
 -- Returns an entry, or nil plus whether the slot is known to be empty.
@@ -51,16 +54,7 @@ local function readSlot(Item, slot)
 	end
 	requests[id] = nil
 
-	local enchant = tonumber(itemString:match("^item:%d+:(%d+)"))
-	return {
-		slot = slot,
-		id = id,
-		item = itemString,
-		itemLevel = num(call(Item.GetCurrentItemLevel, location)),
-		quality = num(call(Item.GetItemQuality, location)),
-		enchant = enchant and enchant > 0 and enchant or nil,
-		gems = gems(Item, itemString),
-	}
+	return { ilvl = num(call(Item.GetCurrentItemLevel, location)), item = shorten(itemString) }
 end
 
 local function collect()
@@ -69,11 +63,11 @@ local function collect()
 		return nil
 	end
 	-- Go through all slots even after a miss, so everything missing is requested at once.
-	local out, complete = Json.array(), true
+	local out, complete = {}, true
 	for _, slot in ipairs(SLOTS) do
 		local entry, empty = readSlot(Item, slot)
 		if entry then
-			out[#out + 1] = entry
+			out[tostring(slot)] = entry
 		elseif not empty then
 			complete = false
 		end
@@ -82,8 +76,9 @@ local function collect()
 end
 
 ns.Collect.register({
-	id = "equipment",
-	saveOnly = true,
+	id = "gear",
+	quiet = true,
+	rest = 30, -- swapping a set takes several events
 	events = {
 		"PLAYER_EQUIPMENT_CHANGED",
 		"ITEM_DATA_LOAD_RESULT",

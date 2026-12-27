@@ -1,6 +1,6 @@
 ## Interface: 120007, 120100, 120107
 ## Title: Seramate Sync
-## Notes: Shares your character, PvP ratings, gear, party and match results with the Seramate desktop app, and logs arena combat for it.
+## Notes: Tells the Seramate desktop app who you are playing, where you are, what you wear and how your matches ended, and logs arena combat for it.
 ## Author: Seramate
 ## Version: @project-version@
 ## SavedVariables: SeramateSyncDB
@@ -12,10 +12,9 @@ Core\codec.lua
 Core\strip.lua
 Core\collect.lua
 Collect\character.lua
-Collect\equipment.lua
-Collect\pvp.lua
-Collect\party.lua
 Collect\match.lua
+Collect\place.lua
+Collect\gear.lua
 Core\sync.lua
 Core\logging.lua
 Core\init.lua

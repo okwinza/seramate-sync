@@ -1,12 +1,11 @@
 local _, ns = ...
 
--- Collects sections that changed, saves them, and plays them on the strip.
+-- Collects sections that changed and plays them on the strip. Only settings are saved here.
 local Sync = {
-	FRAME_SECONDS = 0.3, -- how long a frame stays up; readers sample about every 0.1 s
+	FRAME_SECONDS = 0.2, -- how long a frame stays up; readers sample about every 0.1 s
 	PASSES = 3, -- how often a changed section is shown, as nothing confirms it was read
 	DEBOUNCE_SECONDS = 1, -- events come in bursts
 	RESEND_SECONDS = 300, -- lets a reader that started late catch up
-	HISTORY = 100, -- entries kept for sections that save a list
 }
 ns.Sync = Sync
 
@@ -16,6 +15,8 @@ local db, guid, session, messageId
 local dirty = {}
 local current = {} -- section id -> { json, rev, at }
 local problems = {} -- section id -> why the last collect gave nothing
+local again = {} -- section id -> true to send it even if it is the same
+local resting = {} -- section id -> timer that ends its rest
 local queue = {} -- { id, frames, index, passes }
 local flushTimer, playTicker
 local inWorld = false
@@ -92,19 +93,14 @@ local function enqueue(id, passes)
 	end
 end
 
--- Keeps the newest entries, one per key. A later version of the last entry replaces it.
-local function saveHistory(id, key, entry)
-	local list = db.characters[guid][id] or {}
-	db.characters[guid][id] = list
-	entry.key = key
-	if list[#list] and list[#list].key == key then
-		list[#list] = entry
-	else
-		list[#list + 1] = entry
-	end
-	while #list > Sync.HISTORY do
-		table.remove(list, 1)
-	end
+local schedule
+
+-- Changes wait until the rest is over.
+local function rest(id, seconds)
+	resting[id] = C_Timer.NewTimer(seconds, function()
+		resting[id] = nil
+		schedule()
+	end)
 end
 
 local function update(id)
@@ -122,18 +118,17 @@ local function update(id)
 
 	local json = Json.encode(data)
 	local last = current[id]
-	if last and last.json == json then
+	local isSame = last and last.json == json
+	if isSame and not again[id] then
 		return
 	end
-	local entry = { session = session, rev = last and last.rev + 1 or 1, at = time(), json = json }
-	current[id] = entry
-	if section.history then
-		saveHistory(id, data[section.history], entry)
-	else
-		db.characters[guid][id] = entry
-	end
-	if db.settings.strip and not section.saveOnly then
-		enqueue(id, Sync.PASSES)
+	again[id] = nil
+	current[id] = { rev = (last and last.rev or 0) + (isSame and 0 or 1), at = time(), json = json }
+	if db.settings.strip then
+		enqueue(id, section.quiet and 1 or Sync.PASSES)
+		if section.rest then
+			rest(id, section.rest)
+		end
 	end
 end
 
@@ -143,7 +138,7 @@ local function flush()
 		return
 	end
 	for _, id in ipairs(Collect.order) do
-		if dirty[id] then
+		if dirty[id] and not resting[id] then
 			dirty[id] = nil
 			update(id)
 		end
@@ -151,7 +146,7 @@ local function flush()
 	play()
 end
 
-local function schedule()
+function schedule()
 	if not flushTimer and next(dirty) then
 		flushTimer = C_Timer.NewTimer(Sync.DEBOUNCE_SECONDS, flush)
 	end
@@ -162,10 +157,15 @@ function Sync.mark(id)
 	schedule()
 end
 
--- Asks for everything again, server-side data included.
+-- Reads everything again, also what is resting.
 function Sync.markAll()
 	for _, id in ipairs(Collect.order) do
+		if resting[id] then
+			resting[id]:Cancel()
+			resting[id] = nil
+		end
 		Util.call(Collect.sections[id].request)
+		again[id] = Collect.sections[id].quiet
 		dirty[id] = true
 	end
 	schedule()
@@ -199,19 +199,6 @@ function Sync.setInWorld(value)
 	Sync.recheck()
 end
 
--- For PLAYER_LEAVING_WORLD, which also comes before logout and /reload. A match can't be read again
--- later, so its entry is saved now. Other sections wait: the client may already be unloading what they
--- read, and the next login collects them anyway.
-function Sync.leaveWorld()
-	for _, id in ipairs(Collect.order) do
-		if Collect.sections[id].history and dirty[id] then
-			dirty[id] = nil
-			update(id)
-		end
-	end
-	Sync.setInWorld(false)
-end
-
 function Sync.resend()
 	if not db.settings.strip then
 		return
@@ -221,7 +208,7 @@ function Sync.resend()
 		queued[item.id] = true
 	end
 	for _, id in ipairs(Collect.order) do
-		if current[id] and not queued[id] and not Collect.sections[id].saveOnly then
+		if current[id] and not queued[id] and not Collect.sections[id].quiet then
 			enqueue(id, 1)
 		end
 	end
@@ -231,6 +218,7 @@ end
 function Sync.setStrip(enabled)
 	db.settings.strip = enabled
 	if enabled then
+		Sync.markAll()
 		Sync.resend()
 	else
 		queue = {}
@@ -261,9 +249,8 @@ function Sync.init()
 	end
 	db = SeramateSyncDB
 	db.settings = db.settings or { strip = true }
-	db.characters = db.characters or {}
+	db.characters = nil -- data that versions before 0.2.0 saved
 	guid = UnitGUID("player")
-	db.characters[guid] = db.characters[guid] or {}
 	session = string.format("%04x%04x", math.random(0, 65535), math.random(0, 65535))
 	messageId = math.random(0, 65535)
 	C_Timer.NewTicker(Sync.RESEND_SECONDS, function()

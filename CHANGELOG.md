@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0
+
+- The addon is only a live link to the Seramate desktop app now. It no longer reads your ratings or party, and no longer
+  saves characters and matches to its SavedVariables file. What was saved there is removed at your next login. Your
+  settings stay.
+- The one exception: each character's last 100 arena scoreboards are saved, with only the players' game ids, specs, damage
+  and healing. The app uses them to check its own damage and healing totals.
+- Each picture on the strip shows for 0.2 seconds instead of 0.3.
+- The app now gets your character's zone and map coordinates, so Sera knows where you are, and your gear. The strip shows
+  for a moment when you change zone or stop moving, at most every 30 seconds, and when you change gear.
+
 ## 0.1.2
 
 - The colored strip in the corner shows for about a second at login instead of five, and no longer when your gear,

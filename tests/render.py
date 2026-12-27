@@ -25,7 +25,7 @@ local function send(id, path, rev, size)
 		names[i] = { name = "Кровавыйэльф" .. i, realm = "Blackmoore-Zerstörte Öde", note = '"\\\n' .. ("ж"):rep(60) }
 	end
 	local message = ns.Json.encode({
-		v = 1, session = "9f3a01c2", section = "party", rev = rev, at = 1766600000, guid = "Player-1403-0A1B2C3D",
+		v = 1, session = "9f3a01c2", section = "match", rev = rev, at = 1766600000, guid = "Player-1403-0A1B2C3D",
 		data = { session = "decoy", members = names },
 	})
 	local file = assert(io.open(path, "wb"))

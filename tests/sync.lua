@@ -53,7 +53,9 @@ return function(t)
 	time = function() return 1766600000 end
 	strtrim = function(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 	SlashCmdList = {}
-	SeramateSyncDB = nil
+	-- As saved by a version that kept data.
+	SeramateSyncDB = { v = 1, settings = { strip = true, arenaLog = true }, characters = { ["Player-1-AB"] = { gear = {} } },
+		scoreboards = { ["Player-1-AB"] = { { key = 1, json = "{}" } } } }
 	CreateFrame = function()
 		local frame = { events = {} }
 		function frame:RegisterEvent(event)
@@ -85,20 +87,17 @@ return function(t)
 		hide = function() hidden = hidden + 1 end,
 	}
 
-	local gear, rating, requests = { ilvl = 1 }, nil, 0
+	local gear, rating = { ilvl = 1 }, nil
 	ns.Collect.register({
 		id = "gear", events = { "GONE_EVENT", "GEAR" }, units = { UNIT_GEAR = { "pet", "player" } },
 		collect = function() return gear end,
 	})
 	ns.Collect.register({
 		id = "pvp", events = { "RATED" },
-		request = function() requests = requests + 1 end,
 		collect = function() return rating and { rating = rating } end,
 	})
 	local game = nil
-	ns.Collect.register({ id = "match", events = { "MATCH" }, history = "endedAt", collect = function() return game end })
-	local bags = { items = 1 }
-	ns.Collect.register({ id = "bags", events = { "BAGS" }, saveOnly = true, collect = function() return bags end })
+	ns.Collect.register({ id = "match", events = { "MATCH" }, collect = function() return game end })
 	ns.Collect.register({ id = "broken", collect = function() error("boom") end })
 
 	local arena, logging = false, false
@@ -124,26 +123,26 @@ return function(t)
 		return table.concat(chars)
 	end
 
+	-- Whether any frame since shown was emptied has this in it.
+	local function played(part)
+		for _, bytes in ipairs(shown) do
+			if text(bytes):find(part, 1, true) then
+				return true
+			end
+		end
+		return false
+	end
+
 	fire("PLAYER_LOGIN")
 	fire("PLAYER_ENTERING_WORLD")
-	t.eq("asks the server for ratings", requests, 1)
 	t.eq("nothing before the debounce", #shown, 0)
 	advance(20)
 	t.eq("three passes of the one section with data", #shown, ns.Sync.PASSES)
 	t.check("message envelope", text(shown[1]):match(
 		'^{"v":1,"session":"%x+","section":"gear","rev":1,"at":1766600000,"guid":"Player%-1%-AB","data":{"ilvl":1}}$'))
 	t.check("strip is hidden afterwards", hidden > 0)
-	local saved = SeramateSyncDB.characters["Player-1-AB"]
-	t.eq("saved for the fallback", saved.gear.json, '{"ilvl":1}')
-	t.eq("missing data isn't saved", saved.pvp, nil)
-	t.eq("a save-only section is saved", saved.bags.json, '{"items":1}')
-
-	shown = {}
-	bags = { items = 2 }
-	fire("BAGS")
-	advance(20)
-	t.eq("and its changes too", saved.bags.json, '{"items":2}')
-	t.eq("but never shown", #shown, 0)
+	t.eq("data an older version saved is dropped", SeramateSyncDB.characters, nil)
+	t.eq("saved scoreboards stay", #SeramateSyncDB.scoreboards["Player-1-AB"], 1)
 
 	shown = {}
 	rating = 2400
@@ -204,6 +203,50 @@ return function(t)
 	advance(ns.Sync.RESEND_SECONDS)
 	t.eq("periodic resend, one pass each", #shown, 2)
 
+	-- Registered this late, so that the counts above don't include it.
+	local spot = 1
+	local place = { id = "place", rest = 30, quiet = true, collect = function() return { spot = spot } end }
+	ns.Collect.register(place)
+	shown = {}
+	ns.Sync.mark("place")
+	advance(5)
+	t.eq("a section can ask for a single pass", #shown, 1)
+	for step = 2, 5 do
+		spot = step
+		ns.Sync.mark("place")
+		advance(5)
+	end
+	t.eq("changes wait while it rests", #shown, 1)
+	advance(10)
+	t.eq("then one of them is sent", #shown, 2)
+	t.check("the newest", text(shown[2]):find('"spot":5', 1, true))
+	gear = { ilvl = 6 }
+	fire("GEAR")
+	advance(5)
+	t.eq("other sections don't wait for it", #shown, 2 + ns.Sync.PASSES)
+	spot = 6
+	SlashCmdList.SERAMATESYNC("now")
+	advance(5)
+	t.check("now reads it without waiting", played('"spot":6'))
+
+	advance(20)
+	shown = {}
+	advance(ns.Sync.RESEND_SECONDS)
+	t.check("the periodic repeat leaves it out", #shown > 0 and not played('"spot"'))
+	shown = {}
+	fire("PLAYER_LEAVING_WORLD")
+	fire("PLAYER_ENTERING_WORLD")
+	advance(20)
+	t.eq("a loading screen repeats it and nothing else", #shown, 1)
+	t.check("as the same revision", text(shown[1]):find('"rev":3,', 1, true) and played('"spot":6'))
+	SlashCmdList.SERAMATESYNC("off")
+	SlashCmdList.SERAMATESYNC("on")
+	advance(20)
+	t.check("so does turning the strip on", played('"spot":6'))
+	table.remove(ns.Collect.order)
+	ns.Collect.sections.place = nil
+	advance(ns.Sync.RESEND_SECONDS - now % ns.Sync.RESEND_SECONDS + 5) -- past the next repeat
+
 	shown = {}
 	gear = { blob = ("x"):rep(3000) }
 	fire("GEAR")
@@ -211,17 +254,9 @@ return function(t)
 	t.eq("long message uses several frames", #shown, 3 * ns.Sync.PASSES)
 	t.eq("part 2 of 3", shown[2][7] .. "/" .. shown[2][8], "2/3")
 
-	for ended = 1, ns.Sync.HISTORY + 2 do
-		game = { endedAt = ended }
-		fire("MATCH")
-		advance(2)
-	end
-	game = { endedAt = ns.Sync.HISTORY + 2, late = true }
+	game = { endedAt = 400 }
 	fire("MATCH")
 	advance(20)
-	t.eq("history is capped", #saved.match, ns.Sync.HISTORY)
-	t.eq("oldest entries go first", saved.match[1].key, 3)
-	t.eq("a late update replaces its entry", saved.match[#saved.match].json, '{"endedAt":102,"late":true}')
 
 	t.check("a 0.1 s reader sees every frame", ns.Sync.FRAME_SECONDS >= 0.2)
 
@@ -248,28 +283,26 @@ return function(t)
 	fire("GEAR")
 	fire("MATCH")
 	fire("PLAYER_LEAVING_WORLD")
-	t.eq("a match is saved before leaving", saved.match[#saved.match].key, 500)
 	advance(20)
 	t.eq("nothing plays on a loading screen", #shown, 0)
-	t.eq("nothing else is read there", saved.gear.json, '{"ilvl":7}')
 	fire("PLAYER_ENTERING_WORLD")
 	advance(20)
 	t.eq("both follow afterwards", #shown, 2 * ns.Sync.PASSES)
-	t.eq("saved afterwards", saved.gear.json, '{"ilvl":8}')
+	local after = text(shown[1]) .. text(shown[2])
+	t.check("the match that just ended is one of them", after:find('"endedAt":500', 1, true))
+	t.check("and the change is the other", after:find('"ilvl":8', 1, true))
 
 	rating = nil
 	fire("RATED")
 	advance(2)
-	rating = 2500
-	advance(ns.Sync.RESEND_SECONDS + 2)
-	t.eq("missing data is tried again without an event", saved.pvp.json, '{"rating":2500}')
-	advance(20)
+	rating, shown = 2500, {}
+	advance(ns.Sync.RESEND_SECONDS + 20)
+	t.check("missing data is tried again without an event", played('"rating":2500'))
 
-	shown, requests, gear = {}, 0, { ilvl = 9 }
+	shown, gear = {}, { ilvl = 9 }
 	SlashCmdList.SERAMATESYNC("now")
 	advance(30)
-	t.eq("now asks the server", requests, 1)
-	t.eq("now reads everything", saved.gear.json, '{"ilvl":9}')
+	t.check("now reads everything", played('"ilvl":9'))
 
 	SlashCmdList.SERAMATESYNC(" off ")
 	shown = {}
@@ -277,21 +310,28 @@ return function(t)
 	fire("GEAR")
 	advance(ns.Sync.RESEND_SECONDS * 2)
 	t.eq("strip off", #shown, 0)
-	t.eq("still saved with the strip off", saved.gear.json, '{"ilvl":4}')
 
 	SlashCmdList.SERAMATESYNC("on")
 	advance(20)
 	t.eq("on sends the current state", #shown, 3)
+	t.check("changes made while it was off included", played('"ilvl":4'))
 
-	local oldSession = saved.gear.session
+	local kept = {}
+	for key in pairs(SeramateSyncDB) do
+		kept[#kept + 1] = key
+	end
+	table.sort(kept)
+	t.eq("only settings and scoreboards are saved", table.concat(kept, ","), "scoreboards,settings,v")
+
+	local oldSession = text(shown[1]):match('"session":"(%x+)"')
 	SeramateSyncDB.settings.strip = false
 	ns.Sync.init()
-	t.eq("saved data survives a login", SeramateSyncDB.characters["Player-1-AB"].gear.json, '{"ilvl":4}')
 	t.eq("settings survive a login", SeramateSyncDB.settings.strip, false)
-	gear = { ilvl = 10 }
+	SlashCmdList.SERAMATESYNC("on")
+	shown, gear = {}, { ilvl = 10 }
 	fire("GEAR")
-	advance(2)
-	t.check("each login has its own session", saved.gear.session ~= oldSession)
+	advance(20)
+	t.check("each login has its own session", oldSession and text(shown[1]):match('"session":"(%x+)"') ~= oldSession)
 
 	local printed = {}
 	local realPrint = print

@@ -50,7 +50,9 @@ function handlers.PLAYER_ENTERING_WORLD()
 	Logging.update()
 end
 
-handlers.PLAYER_LEAVING_WORLD = Sync.leaveWorld
+function handlers.PLAYER_LEAVING_WORLD()
+	Sync.setInWorld(false)
+end
 
 -- InCombatLockdown may still be false here.
 handlers.PLAYER_REGEN_DISABLED = Sync.pause

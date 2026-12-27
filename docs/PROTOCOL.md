@@ -1,11 +1,9 @@
 # Seramate Sync protocol, version 1
 
-WoW addons have no network and no file access, so Seramate Sync sends data out in two ways:
-
-| Channel | Sections | When | Use |
-|---|---|---|---|
-| Pixel strip | `character` and `match` | Live, within seconds of a change | The desktop app captures the game window's top-left corner |
-| SavedVariables | All | Written by the game on logout and `/reload` | Catches up on what the strip missed, except changes in the last second before |
+WoW addons have no network access, so Seramate Sync draws its data on the screen, and the desktop app captures the
+game window's top-left corner. This is the only live channel. Apart from the addon's settings and
+[arena scoreboards](#saved-scoreboards) nothing is saved to disk, so any other change that no reader saw is lost once
+the game closes or reloads.
 
 Data only goes out. Frame kinds other than `1` are reserved for the inbound direction.
 
@@ -32,7 +30,7 @@ Bits are packed most significant first into frames:
 | 10 | n | Payload |
 | 10+n | 4 | Adler-32 over bytes 2 to 9+n, big-endian |
 
-There is no acknowledgement. Frames repeat, and both sections are sent again every five minutes, so a reader
+There is no acknowledgement. Frames repeat, and `character` and `match` are sent again every five minutes, so a reader
 drops frames that fail the checksum and waits for the next pass.
 
 Join payloads of the same message id in part order, then decode the result: a part can end in the middle of
@@ -45,75 +43,18 @@ discard incomplete messages after two minutes and drop anything that isn't valid
 UTF-8 JSON:
 
 ```json
-{"v":1,"session":"9f3a01c2","section":"pvp","rev":3,"at":1766600000,"guid":"Player-1403-0A1B2C3D","data":{}}
+{"v":1,"session":"9f3a01c2","section":"character","rev":3,"at":1766600000,"guid":"Player-1403-0A1B2C3D","data":{}}
 ```
 
 - `session` changes on every login and `/reload`. `rev` counts changes to a section within a session.
 - `at` is when the section was collected, in Unix seconds.
 - `data` is the section's full state and replaces the previous one. Same `session`, `section` and `rev` means same data.
+- Sections `pvp`, `party`, `equipment` and `itemLevel` existed before 0.2.0.
+- `gear` and `place` are quiet: a change is shown in one pass and at most every 30 seconds, and they repeat after
+  loading screens, with the same `rev`, instead of every five minutes. A reader can miss one.
 - A field the game didn't provide is left out. Readers must accept missing and unknown fields.
 
-## SavedVariables
-
-`WTF/Account/<account>/SavedVariables/SeramateSync.lua` holds one table:
-
-```lua
-SeramateSyncDB = {
-  v = 1,
-  settings = { strip = true, arenaLog = true }, -- a missing arenaLog means true
-  startedLog = true, -- only while a combat log that the addon started is running
-  characters = {
-    ["Player-1403-0A1B2C3D"] = {
-      pvp = { session = "9f3a01c2", rev = 3, at = 1766600000, json = "{...}" },
-      match = {
-        { key = 1766600000, session = "9f3a01c2", rev = 1, at = 1766600001, json = "{...}" },
-      },
-    },
-  },
-}
-```
-
-`json` is the section's `data`, encoded as on the wire. `match` holds a list instead: the last 100 matches,
-oldest first, with `endedAt` as `key`.
-
 ## Sections
-
-### `pvp`
-
-| Field | Type | Meaning |
-|---|---|---|
-| `season` | number | Current season, 0 between seasons |
-| `displaySeason` | number | Season number the game's UI shows |
-| `brackets` | object | Keys `2v2`, `3v3`, `rbg`, `shuffle`, `blitz` |
-| `brackets.*.rating` | number | Current rating. 0 is a real zero |
-| `brackets.*.tier`, `.tierEnum` | number | Tier row id and tier enum |
-| `brackets.*.rank` | number | Ladder rank, if the game gives one. Spec rank for `shuffle` and `blitz` |
-| `brackets.*.lastWeekBest` | number | Last week's best rating |
-| `brackets.*.wonToday` | boolean | Won this bracket today |
-| `brackets.*.season`, `.week` | object | `best`, `played`, `won`; for `shuffle` also `rounds`, `roundsWon` |
-| `brackets.*.spec` | number | `shuffle` and `blitz` only: spec id the rating belongs to |
-| `brackets.*.mostPlayed` | object | `shuffle` and `blitz` only: `season` and `week`, each `{spec, played}`. `played` counts rounds for `shuffle`, games for `blitz` |
-| `honor` | object | `level`, `progress`, `progressMax`, `amount`, `earned`, `cap`, `weekEarned`, `weekCap` |
-| `conquest` | object | `amount`, `earned`, `cap`, `weekEarned`, `weekCap` |
-| `warMode` | boolean | War Mode is chosen, active here or not |
-
-`shuffle` and `blitz` cover the current spec only. Keep one copy per `spec` to build up the others.
-Right after a match the ratings can lag behind by one revision.
-
-### `party`
-
-| Field | Type | Meaning |
-|---|---|---|
-| `kind` | string | `none`, `party` or `raid`. Only `party` has `members` |
-| `members` | array | Player included, sorted by `guid` |
-| `members[].guid`, `.name`, `.realm` | string | |
-| `members[].class`, `.race`, `.faction` | string | Tokens such as `MAGE`, not localized |
-| `members[].raceId`, `.level`, `.honorLevel` | number | |
-| `members[].role` | string | `TANK`, `HEALER` or `DAMAGER` |
-| `members[].leader`, `.online` | boolean | |
-| `members[].me` | boolean | `true` for the player, otherwise absent |
-
-Specs of the other members need an inspect, so they are left out. This is the party the player formed. Groups the game makes for a match or a dungeon finder run aren't exported.
 
 ### `character`
 
@@ -134,31 +75,35 @@ Specs of the other members need an inspect, so they are left out. This is the pa
 | `title` | number | Current title id |
 | `client` | object | `version`, `build`, `interface`, `locale` |
 
-### `itemLevel`
+### `place`
+
+Where the character is. A quiet section, read after a zone or subzone change and when the player stops moving. It isn't
+sent while the player moves or is in combat, an encounter, a keystone or a PvP match, so check `at` before calling it
+current.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `overall`, `equipped`, `pvp` | number | Averages, to two decimals. Part of `character` before 0.1.2 |
+| `map` | number | `uiMapID` of the best map for the player |
+| `x`, `y` | number | Percent of that map, to one decimal. Both or neither; the game gives none in instances |
+| `zone`, `subzone` | string | Localized names. `subzone` is left out where there is none |
+| `instance` | object | `id`, `type` (such as `arena`, `pvp`, `party`, `raid`, `scenario`) and localized `name`. Left out in the open world |
 
-### `equipment`
+### `gear`
 
-An array with one entry per filled slot, sorted by slot. It is only sent once every item has loaded, so a
-slot that isn't listed is empty.
+What the character wears. A quiet section, sent when an item changes and only once every item has loaded. An object with
+the inventory slot id, 1 to 17 without the shirt, as key: `{"1":{"ilvl":285,"item":"212072:7961:213743"}}`. A slot that
+isn't there is empty.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `slot` | number | Inventory slot id, 1 to 17 and 19 |
-| `id` | number | Item id |
-| `item` | string | `item:...` string with enchant, gems, bonus ids and crafted stats |
-| `itemLevel`, `quality` | number | |
-| `enchant` | number | Enchant id |
-| `gems` | array | Gem item ids |
+| `ilvl` | number | Item level |
+| `item` | string | The game's item string without `item:` and trailing colons: id, enchant, four gems, and later the bonus ids and modifiers. The unique id, player level, spec and crafter are blank |
 
 ### `match`
 
 The scoreboard of the last finished match, sent when the match ends. Matches with more than 40 players are
-skipped. A correction for the same match has the same `endedAt` and a higher `rev`. The strip only repeats the
-latest match, so take the full list from SavedVariables.
+skipped. A correction for the same match has the same `endedAt` and a higher `rev`. Only the latest
+match is repeated.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -179,3 +124,29 @@ latest match, so take the full list from SavedVariables.
 | `players[].rating`, `.ratingChange` | number | As the game's results screen shows them |
 | `players[].mmrBefore`, `.mmrAfter` | number | |
 | `players[].stats` | array | Mode-specific columns as `id` and `value`, such as rounds won or flag captures |
+
+## Saved scoreboards
+
+Arena scoreboards are also saved, for checking totals counted from the combat log. The game writes the file,
+`WTF/Account/<account>/SavedVariables/SeramateSync.lua`, when it closes, logs out or reloads.
+
+```lua
+SeramateSyncDB = {
+  v = 1,
+  settings = { ... },
+  scoreboards = {
+    ["Player-1403-0A1B2C3D"] = { -- the character that played
+      { key = 1766600000, json = "{...}" }, -- oldest first, at most 100
+    },
+  },
+}
+```
+
+`json` holds
+`{"endedAt":1766600000,"map":2563,"players":[{"guid":"Player-...","spec":71,"damage":123,"healing":456}]}`:
+
+- `endedAt`, `map`, `guid`, `spec`, `damage` and `healing` are as in [`match`](#match). `spec` is left out when unknown.
+- `key` is `endedAt`. A later reading of the same match replaces the entry.
+- Every match in an arena instance is saved: rated, shuffle, skirmish, brawl and war game. Battlegrounds are not.
+- Nothing is saved while the damage or healing of any listed player is secret or missing.
+- It doesn't depend on the strip being on.

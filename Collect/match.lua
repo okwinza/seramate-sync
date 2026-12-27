@@ -8,6 +8,9 @@ local str, num, call = Util.str, Util.num, Util.call
 
 local MAX_PLAYERS = 40 -- epic battlegrounds would hold up the strip for too long
 
+-- Arena scoreboards are also saved, so that the app can check its own totals against them later.
+local MAX_SAVED = 100 -- per character
+
 local EVENTS = {
 	"PVP_MATCH_COMPLETE",
 	"UPDATE_BATTLEFIELD_SCORE",
@@ -17,6 +20,7 @@ local EVENTS = {
 
 local open -- the finished match the player is still in: { endedAt, winner, duration }
 local last -- what collect returns
+local owner -- GUID of the character playing
 
 local specIds
 
@@ -161,6 +165,43 @@ local function matchMode(players)
 	return is(C_PvP.IsArena) and "arena" or "battleground"
 end
 
+-- Unit GUIDs can be secret in a match, so it is asked for at login too.
+local function readOwner()
+	owner = owner or str(call(UnitGUID, "player"))
+end
+
+-- Straight into the saved variables: the strip may be off, and the player may leave at once.
+local function save(match)
+	readOwner()
+	if not owner or not match.map or select(2, call(GetInstanceInfo)) ~= "arena" then
+		return
+	end
+	local players = Json.array()
+	for index, player in ipairs(match.players) do
+		if not player.healing then
+			return
+		end
+		players[index] = { guid = player.guid, spec = player.spec, damage = player.damage, healing = player.healing }
+	end
+
+	local db = SeramateSyncDB
+	db.scoreboards = db.scoreboards or {}
+	local saved = db.scoreboards[owner] or {}
+	db.scoreboards[owner] = saved
+	local entry = {
+		key = match.endedAt,
+		json = Json.encode({ endedAt = match.endedAt, map = match.map, players = players }),
+	}
+	if #saved > 0 and saved[#saved].key == entry.key then
+		saved[#saved] = entry
+		return
+	end
+	saved[#saved + 1] = entry
+	while #saved > MAX_SAVED do
+		table.remove(saved, 1)
+	end
+end
+
 local function read()
 	if not open or not is(C_PvP.IsMatchComplete) then
 		return
@@ -180,15 +221,20 @@ local function read()
 		teams = readTeams(),
 		players = players,
 	}
+	save(last)
 end
 
 local frame = CreateFrame("Frame")
 for _, event in ipairs(EVENTS) do
 	frame:RegisterEvent(event)
 end
+frame:RegisterEvent("PLAYER_LOGIN")
 frame:RegisterEvent("PLAYER_LEAVING_WORLD")
 frame:SetScript("OnEvent", function(_, event, winner, duration)
-	if event == "PLAYER_LEAVING_WORLD" then
+	if event == "PLAYER_LOGIN" then
+		readOwner()
+		return
+	elseif event == "PLAYER_LEAVING_WORLD" then
 		open = nil
 		return
 	elseif event == "PVP_MATCH_COMPLETE" then
@@ -202,7 +248,6 @@ end)
 ns.Collect.register({
 	id = "match",
 	events = EVENTS,
-	history = "endedAt",
 	collect = function()
 		return last
 	end,

@@ -3,8 +3,8 @@ local _, ns = ...
 local Util, Json = ns.Util, ns.Json
 local str, num, bool, call, positive = Util.str, Util.num, Util.bool, Util.call, Util.positive
 
--- Who the player is and how the character is set up. Primary and secondary stats are left out on
--- purpose: buffs and procs move them, so they would resend this whole section all the time.
+-- Who the player is and how the character is set up. Stats and item level are left out on
+-- purpose: buffs, gear swaps and loot move them, so they would put this whole section on the strip again.
 
 local savedConfig, savedLoadout
 
@@ -35,12 +35,6 @@ local function pvpTalents(Spec)
 	-- Slot order carries no meaning, and sorting keeps equal choices equal.
 	table.sort(out)
 	return out
-end
-
--- Averages come as long fractions; two decimals are enough and hide rounding noise.
-local function round(value)
-	value = num(value)
-	return value and math.floor(value * 100 + 0.5) / 100
 end
 
 local function collect()
@@ -113,16 +107,4 @@ ns.Collect.register({
 		UNIT_NAME_UPDATE = { "player" },
 	},
 	collect = collect,
-})
-
--- On its own, because gear swaps and loot change it, and that shouldn't put the character on the strip.
-ns.Collect.register({
-	id = "itemLevel",
-	saveOnly = true,
-	events = { "PLAYER_AVG_ITEM_LEVEL_UPDATE" },
-	collect = function()
-		local overall, equipped, pvp = call(GetAverageItemLevel)
-		local data = { overall = round(overall), equipped = round(equipped), pvp = round(pvp) }
-		return next(data) and data
-	end,
 })

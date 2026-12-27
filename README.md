@@ -3,12 +3,13 @@
 [![CI](https://github.com/okwinza/seramate-sync/actions/workflows/ci.yml/badge.svg)](https://github.com/okwinza/seramate-sync/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/okwinza/seramate-sync)](https://github.com/okwinza/seramate-sync/releases/latest)
 
-World of Warcraft retail addon that shares your characters with the [Seramate](https://seramate.com) desktop app:
+World of Warcraft retail addon that links the running game to the [Seramate](https://seramate.com) desktop app in
+real time. The app sees:
 
-- character, talents and equipped gear
-- rating and games played in every PvP bracket
-- party members, but not raids
-- the scoreboard of every finished match, up to 40 players
+- which character you are playing, with its spec and talents
+- the gear it wears
+- where it is: zone, map coordinates, and the instance if it is in one
+- the scoreboard of a match when it ends, up to 40 players
 
 It also turns the combat log on when you enter an arena and off when you leave. A log that you or another
 addon started is left running.
@@ -26,23 +27,28 @@ It stays on when you leave the arena. `/ssync log off` keeps the addon from chan
 
 | Command | Does |
 |---|---|
-| `/ssync` | Shows what was collected, why anything is missing, and whether the game is logging |
+| `/ssync` | Shows what was read, why anything is missing, and whether the game is logging |
 | `/ssync now` | Reads and sends everything again |
 | `/ssync on`, `/ssync off` | Toggles the pixel strip |
 | `/ssync log on`, `/ssync log off` | Toggles the combat log in arenas |
 
 ## How it works
 
-Addons can't use the network or write files, so the data leaves the game in two ways:
+Addons can't use the network, so the addon draws its data as a small block of colored cells in the game window's
+top-left corner. The app can read it while the game runs windowed or borderless, with nothing covering that corner.
+It shows:
 
-- **Pixel strip**: your character and the last match, as a small block of colored cells in the game window's
-  top-left corner. It shows for a second or more after one of them changes, and briefly every five minutes. It
-  can be read off the screen while the game runs windowed or borderless, with nothing covering that corner.
-- **SavedVariables**: everything, written by the game on logout and `/reload`, also with the strip off.
+- for about a second when your character changes or a match ends, and briefly every five minutes
+- for a fifth of a second when you stop somewhere new, at most every 30 seconds
+- for a moment when you change gear, and after loading screens
 
-Nothing is collected or shown in combat, encounters, keystones or PvP matches. Changes wait until they end.
+Two things are saved to disk, in the addon's SavedVariables file: its settings, and each character's last 100 arena
+scoreboards. Those have no names, only each player's game id (GUID), spec, damage and healing. The app checks its own
+totals against them. Anything else that the app doesn't see on screen, it doesn't get.
 
-[docs/PROTOCOL.md](docs/PROTOCOL.md) specifies both. The approach comes from
+Nothing is read or shown in combat, encounters, keystones or PvP matches. Changes wait until they end.
+
+[docs/PROTOCOL.md](docs/PROTOCOL.md) specifies the strip. The approach comes from
 [wow-ai](https://github.com/chelinho139/wow-ai), see [THIRD_PARTY.txt](THIRD_PARTY.txt). Data only goes out
 for now; the frame format has room for the other direction.
 
@@ -54,8 +60,9 @@ for now; the frame format has room for the other direction.
 - `tools/reader.ps1`: prints what the strip shows as JSON. On Windows, run
   `powershell -ExecutionPolicy Bypass -File tools/reader.ps1`, then `/ssync now` in game.
 
-To add a section, create a file in `Collect/` that calls `ns.Collect.register` (documented in
-`Core/collect.lua`), list it in `SeramateSync.toc`, and describe its fields in `docs/PROTOCOL.md`.
+A section belongs here only if the app needs it while the game runs. To add one, create a file in `Collect/`
+that calls `ns.Collect.register` (documented in `Core/collect.lua`), list it in `SeramateSync.toc`, and describe
+its fields in `docs/PROTOCOL.md`.
 
 Checks:
 

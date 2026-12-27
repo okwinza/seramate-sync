@@ -3,7 +3,7 @@ return function(t)
 	local saved = setmetatable({}, { __index = _G })
 	local names = { "CreateFrame", "C_PvP", "C_CreatureInfo", "C_SpecializationInfo", "issecretvalue", "time",
 		"GetSpecializationInfoForClassID", "GetNumBattlefieldScores", "GetNormalizedRealmName", "IsArenaSkirmish",
-		"GetBattlefieldArenaFaction", "GetInstanceInfo", "RequestBattlefieldScoreData" }
+		"GetBattlefieldArenaFaction", "GetInstanceInfo", "RequestBattlefieldScoreData", "UnitGUID", "SeramateSyncDB" }
 	local before = {}
 	for _, name in ipairs(names) do
 		before[name] = saved[name]
@@ -20,6 +20,12 @@ return function(t)
 	end
 
 	local SECRET = {}
+	local instance, player = "arena", "Player-1-AB"
+	UnitGUID = function() return player end
+	SeramateSyncDB = { v = 1, settings = {} }
+	local function saved(guid)
+		return SeramateSyncDB.scoreboards and SeramateSyncDB.scoreboards[guid or "Player-1-AB"] or {}
+	end
 	issecretvalue = function(value) return value == SECRET end
 	local now, requests, complete, rated = 1000, 0, false, "arena"
 	time = function() return now end
@@ -27,7 +33,7 @@ return function(t)
 	GetNormalizedRealmName = function() return "TarrenMill" end
 	IsArenaSkirmish = function() return false end
 	GetBattlefieldArenaFaction = function() return 1 end
-	GetInstanceInfo = function() return "Nagrand", "arena", 0, "", 0, 0, false, 1505 end
+	GetInstanceInfo = function() return "Nagrand", instance, 0, "", 0, 0, false, 1505 end
 	C_CreatureInfo = { GetClassInfo = function(id)
 		return id == 8 and { className = "Mage", classFile = "MAGE", classID = 8 } or nil
 	end }
@@ -58,6 +64,8 @@ return function(t)
 
 	t.load("Collect/match.lua")
 	local section = ns.Collect.sections.match
+	fire("PLAYER_LOGIN")
+	player = SECRET
 
 	fire("UPDATE_BATTLEFIELD_SCORE")
 	t.eq("nothing before a match ends", section.collect(), nil)
@@ -67,8 +75,13 @@ return function(t)
 	fire("PVP_MATCH_COMPLETE", 1, 245)
 	t.eq("fresh scores are requested", requests, 1)
 	t.eq("a partly secret scoreboard isn't used", section.collect(), nil)
+	t.eq("nor saved", SeramateSyncDB.scoreboards, nil)
 
 	scores[2].damageDone = 5
+	scores[3].healingDone = SECRET
+	fire("UPDATE_BATTLEFIELD_SCORE")
+	t.eq("not saved while healing is secret", SeramateSyncDB.scoreboards, nil)
+	scores[3].healingDone = 6
 	now = 1003
 	fire("ADDON_RESTRICTION_STATE_CHANGED", 3, 0)
 	local match = section.collect()
@@ -91,10 +104,22 @@ return function(t)
 	t.eq("MMR", ann.mmrBefore .. ">" .. ann.mmrAfter, "2450>2440")
 	t.eq("stats sorted by id", ann.stats[1].id .. "=" .. ann.stats[1].value, "2=1")
 
+	t.eq("saved under the character, with the unit secret by then", #saved(), 1)
+	t.eq("saved key", saved()[1].key, 1000)
+	t.eq("saved fields", saved()[1].json, '{"endedAt":1000,"map":1505,"players":['
+		.. '{"damage":5,"guid":"P-1","healing":6,"spec":64},{"damage":5,"guid":"P-2","healing":6,"spec":64},'
+		.. '{"damage":5,"guid":"P-3","healing":6},{"damage":5,"guid":"P-4","healing":6,"spec":64}]}')
+
+	scores[2].damageDone = 7
+	fire("UPDATE_BATTLEFIELD_SCORE")
+	t.eq("a later reading replaces the entry", #saved(), 1)
+	t.check("with its numbers", saved()[1].json:find('"damage":7,"guid":"P-1"', 1, true))
+
 	local all = scores
 	scores = { all[1], all[2] }
 	fire("UPDATE_BATTLEFIELD_SCORE")
 	t.eq("a faction tab doesn't drop players", #section.collect().players, 4)
+	t.check("nor from the saved entry", saved()[1].json:find("P-4", 1, true))
 
 	fire("PLAYER_LEAVING_WORLD")
 	scores, match = all, section.collect()
@@ -105,6 +130,26 @@ return function(t)
 	fire("PVP_MATCH_COMPLETE", 0, 600)
 	t.eq("the next match replaces it", section.collect().endedAt, 2000)
 	t.eq("shuffle", section.collect().mode, "shuffle")
+
+	t.eq("shuffle is saved after it", saved()[2].key, 2000)
+
+	instance, now = "pvp", 3000
+	fire("PVP_MATCH_COMPLETE", 0, 600)
+	t.eq("a battleground is still read", section.collect().endedAt, 3000)
+	t.eq("but not saved", #saved(), 2)
+
+	instance = "arena"
+	for at = 4001, 4100 do
+		now = at
+		fire("PVP_MATCH_COMPLETE", 0, 600)
+	end
+	t.eq("keeps 100 matches", #saved(), 100)
+	t.eq("oldest first", saved()[1].key .. ">" .. saved()[100].key, "4001>4100")
+
+	SeramateSyncDB.scoreboards["Player-1-CD"] = { { key = 1, json = "{}" } }
+	now = 5000
+	fire("PVP_MATCH_COMPLETE", 0, 600)
+	t.eq("other characters keep theirs", #saved("Player-1-CD"), 1)
 
 	local json = ns.Json.encode(section.collect())
 	print(string.format("scoreboard: %d bytes for 4 players", #json))
