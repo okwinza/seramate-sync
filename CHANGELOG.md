@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- Keeps trying to read the scoreboard for as long as you are in the arena after a match, up to 30 seconds. Before, a match
+  was lost if its scores weren't readable at once.
+- Saves more about each of your last 100 arena matches: the result, your rating and what the match did to it, and
+  everyone's rounds won in Solo Shuffle. Still no names.
+- The strip shows less: after an arena match only your own rating change instead of the whole scoreboard, nothing after
+  battlegrounds, and no longer your gear.
+
 ## 0.2.0
 
 - The addon is only a live link to the Seramate desktop app now. It no longer reads your ratings or party, and no longer

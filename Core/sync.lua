@@ -1,6 +1,6 @@
 local _, ns = ...
 
--- Collects sections that changed and plays them on the strip. Only settings are saved here.
+-- Collects sections that changed and plays them on the strip.
 local Sync = {
 	FRAME_SECONDS = 0.2, -- how long a frame stays up; readers sample about every 0.1 s
 	PASSES = 3, -- how often a changed section is shown, as nothing confirms it was read
@@ -164,7 +164,6 @@ function Sync.markAll()
 			resting[id]:Cancel()
 			resting[id] = nil
 		end
-		Util.call(Collect.sections[id].request)
 		again[id] = Collect.sections[id].quiet
 		dirty[id] = true
 	end

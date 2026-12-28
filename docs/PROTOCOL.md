@@ -49,8 +49,8 @@ UTF-8 JSON:
 - `session` changes on every login and `/reload`. `rev` counts changes to a section within a session.
 - `at` is when the section was collected, in Unix seconds.
 - `data` is the section's full state and replaces the previous one. Same `session`, `section` and `rev` means same data.
-- Sections `pvp`, `party`, `equipment` and `itemLevel` existed before 0.2.0.
-- `gear` and `place` are quiet: a change is shown in one pass and at most every 30 seconds, and they repeat after
+- Sections `pvp`, `party`, `equipment` and `itemLevel` existed before 0.2.0, and `gear` before 0.3.0.
+- `place` is quiet: a change is shown in one pass and at most every 30 seconds, and it repeats after
   loading screens, with the same `rev`, instead of every five minutes. A reader can miss one.
 - A field the game didn't provide is left out. Readers must accept missing and unknown fields.
 
@@ -88,47 +88,26 @@ current.
 | `zone`, `subzone` | string | Localized names. `subzone` is left out where there is none |
 | `instance` | object | `id`, `type` (such as `arena`, `pvp`, `party`, `raid`, `scenario`) and localized `name`. Left out in the open world |
 
-### `gear`
-
-What the character wears. A quiet section, sent when an item changes and only once every item has loaded. An object with
-the inventory slot id, 1 to 17 without the shirt, as key: `{"1":{"ilvl":285,"item":"212072:7961:213743"}}`. A slot that
-isn't there is empty.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `ilvl` | number | Item level |
-| `item` | string | The game's item string without `item:` and trailing colons: id, enchant, four gems, and later the bonus ids and modifiers. The unique id, player level, spec and crafter are blank |
-
 ### `match`
 
-The scoreboard of the last finished match, sent when the match ends. Matches with more than 40 players are
-skipped. A correction for the same match has the same `endedAt` and a higher `rev`. Only the latest
-match is repeated.
+What the last arena match did to the player's rating, sent when the match ends. Only the latest is repeated. A
+correction has the same `endedAt` and a higher `rev`. Everything else about a match is in the combat log, and in the
+[saved scoreboards](#saved-scoreboards). It is missing if the player left before the game showed the scores.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `endedAt` | number | When the match ended, in Unix seconds. Identifies the match |
-| `duration` | number | Seconds |
-| `mode` | string | `2v2`, `3v3`, `shuffle`, `blitz`, `rbg`, or unrated: `skirmish`, `arena`, `battleground`, `brawl` |
-| `map` | number | Instance id, as in the combat log's `ARENA_MATCH_START` |
-| `winner` | number | Winning team, 0 or 1. Anything else is a draw. Not meaningful for `shuffle` |
-| `team` | number | The player's own team |
-| `teams` | array | `team`, `rating`, `ratingNew`, `mmr`. In `shuffle`, team 1's `mmr` is the average for the player's role |
-| `players` | array | Everyone in the match, sorted by `guid` |
-| `players[].guid`, `.name`, `.realm` | string | |
-| `players[].class` | string | Token |
-| `players[].spec` | number | Specialization id |
-| `players[].specName` | string | Localized name, only when the id couldn't be worked out |
-| `players[].team`, `.honorLevel` | number | |
-| `players[].damage`, `.healing`, `.killingBlows`, `.honorableKills`, `.deaths` | number | |
-| `players[].rating`, `.ratingChange` | number | As the game's results screen shows them |
-| `players[].mmrBefore`, `.mmrAfter` | number | |
-| `players[].stats` | array | Mode-specific columns as `id` and `value`, such as rounds won or flag captures |
+| `players` | array | Only the player: `guid`, and after a rated match `rating` and `ratingChange` |
+
+`rating` is the one from before the match, as the game's results screen has it. Before 0.3.0 this section was the whole
+scoreboard, of battlegrounds too, with `mode`, `team`, `winner`, `teams`, and for everyone in `players` their name, class,
+spec, totals and ratings. Without `mode` a reader for that finds the rating change and nothing it could take for a result.
 
 ## Saved scoreboards
 
-Arena scoreboards are also saved, for checking totals counted from the combat log. The game writes the file,
-`WTF/Account/<account>/SavedVariables/SeramateSync.lua`, when it closes, logs out or reloads.
+The last arena matches are saved, for checking what was read from the combat log and for rating changes the strip didn't
+get across. The game writes the file, `WTF/Account/<account>/SavedVariables/SeramateSync.lua`, when it closes, logs out or
+reloads.
 
 ```lua
 SeramateSyncDB = {
@@ -142,11 +121,24 @@ SeramateSyncDB = {
 }
 ```
 
-`json` holds
-`{"endedAt":1766600000,"map":2563,"players":[{"guid":"Player-...","spec":71,"damage":123,"healing":456}]}`:
+`json` holds, with everything the game didn't tell left out:
 
-- `endedAt`, `map`, `guid`, `spec`, `damage` and `healing` are as in [`match`](#match). `spec` is left out when unknown.
-- `key` is `endedAt`. A later reading of the same match replaces the entry.
+| Field | Type | Meaning |
+|---|---|---|
+| `endedAt` | number | As in [`match`](#match), and the same as `key`. A later reading of the same match replaces the entry |
+| `duration` | number | Seconds |
+| `map` | number | Instance id, as in the combat log's `ARENA_MATCH_START` |
+| `mode` | string | `2v2`, `3v3`, `shuffle`, or unrated: `skirmish`, `brawl`, `arena`. Rated with `arena` means that the team size wasn't known |
+| `winner` | number | Winning team, 0 or 1. Anything else is a draw. Not for `shuffle` |
+| `team` | number | The player's own team. Not for `shuffle` |
+| `rating`, `ratingChange` | number | The player's own, as in `match`. Only of rated matches |
+| `players` | array | Everyone in the match, sorted by `guid`. Empty if the totals of any of them were secret |
+| `players[].guid` | string | |
+| `players[].spec` | number | Specialization id, left out when unknown |
+| `players[].damage`, `.healing` | number | |
+| `players[].rounds` | number | Rounds won, in `shuffle` |
+
 - Every match in an arena instance is saved: rated, shuffle, skirmish, brawl and war game. Battlegrounds are not.
-- Nothing is saved while the damage or healing of any listed player is secret or missing.
+- Except when the player leaves before either their own rating change or everyone's totals can be read.
+- Before 0.3.0 there were only `endedAt`, `map` and `players` with `guid`, `spec`, `damage` and `healing`.
 - It doesn't depend on the strip being on.

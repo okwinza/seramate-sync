@@ -1,15 +1,14 @@
 return function(t)
 	local ns = t.ns
-	local saved = setmetatable({}, { __index = _G })
-	local names = { "CreateFrame", "C_PvP", "C_CreatureInfo", "C_SpecializationInfo", "issecretvalue", "time",
-		"GetSpecializationInfoForClassID", "GetNumBattlefieldScores", "GetNormalizedRealmName", "IsArenaSkirmish",
-		"GetBattlefieldArenaFaction", "GetInstanceInfo", "RequestBattlefieldScoreData", "UnitGUID", "SeramateSyncDB" }
+	local names = { "CreateFrame", "C_PvP", "C_CreatureInfo", "C_SpecializationInfo", "C_Timer", "issecretvalue", "time",
+		"GetSpecializationInfoForClassID", "GetNumBattlefieldScores", "IsArenaSkirmish", "GetBattlefieldArenaFaction",
+		"GetInstanceInfo", "RequestBattlefieldScoreData", "UnitGUID", "SeramateSyncDB" }
 	local before = {}
 	for _, name in ipairs(names) do
-		before[name] = saved[name]
+		before[name] = _G[name]
 	end
 
-	local frame = {}
+	local frame, marks = {}, 0
 	CreateFrame = function()
 		function frame:RegisterEvent() end
 		function frame:SetScript(_, fn) self.fn = fn end
@@ -18,20 +17,40 @@ return function(t)
 	local function fire(event, ...)
 		frame.fn(frame, event, ...)
 	end
+	ns.Sync = { mark = function(id)
+		t.eq("marks its own section", id, "match")
+		marks = marks + 1
+	end }
+
+	-- The timer that tries again, run by hand.
+	local ticker
+	C_Timer = { NewTicker = function(_, fn, times)
+		ticker = { fn = fn, left = times }
+		function ticker.Cancel(self) self.left = 0 end
+		return ticker
+	end }
+	local function tick()
+		if ticker.left > 0 then
+			ticker.left = ticker.left - 1
+			ticker.fn()
+		end
+	end
 
 	local SECRET = {}
-	local instance, player = "arena", "Player-1-AB"
+	local instance, player = "arena", "P-1"
 	UnitGUID = function() return player end
 	SeramateSyncDB = { v = 1, settings = {} }
 	local function saved(guid)
-		return SeramateSyncDB.scoreboards and SeramateSyncDB.scoreboards[guid or "Player-1-AB"] or {}
+		return SeramateSyncDB.scoreboards and SeramateSyncDB.scoreboards[guid or "P-1"] or {}
+	end
+	local function newest()
+		return saved()[#saved()].json
 	end
 	issecretvalue = function(value) return value == SECRET end
-	local now, requests, complete, rated = 1000, 0, false, "arena"
+	local now, requests, complete, played = 1000, 0, false, "rated"
 	time = function() return now end
 	RequestBattlefieldScoreData = function() requests = requests + 1 end
-	GetNormalizedRealmName = function() return "TarrenMill" end
-	IsArenaSkirmish = function() return false end
+	IsArenaSkirmish = function() return played == "skirmish" end
 	GetBattlefieldArenaFaction = function() return 1 end
 	GetInstanceInfo = function() return "Nagrand", instance, 0, "", 0, 0, false, 1505 end
 	C_CreatureInfo = { GetClassInfo = function(id)
@@ -42,118 +61,156 @@ return function(t)
 		return 64, sex == 3 and "FrostF" or "Frost"
 	end
 
-	local function score(guid, name, team, spec)
-		return { guid = guid, name = name, faction = team, classToken = "MAGE", talentSpec = spec, damageDone = 5,
-			healingDone = 6, killingBlows = 1, honorableKills = 1, deaths = 0, rating = 2400, ratingChange = -12,
-			prematchMMR = 2450, postmatchMMR = 2440, honorLevel = 80,
-			stats = { { pvpStatID = 9, pvpStatValue = 3 }, { pvpStatID = 2, pvpStatValue = 1 } } }
+	local function score(guid, team, spec, more)
+		local row = { guid = guid, name = "Ann-Kazzak", faction = team, classToken = "MAGE", talentSpec = spec, damageDone = 5,
+			healingDone = 6, rating = 2400, ratingChange = -12, prematchMMR = 2450, postmatchMMR = 2440,
+			stats = { { pvpStatID = 9, pvpStatValue = 3 } } }
+		for key, value in pairs(more or {}) do
+			row[key] = value
+		end
+		return row
 	end
-	local scores = {
-		score("P-4", "Dora-Kazzak", 1, "FrostF"), score("P-1", "Ann", 1, "Frost"),
-		score("P-3", "Свен-Azjol-Nerub", 0, "Mystery"), score("P-2", "Bob-Kazzak", 0, "Frost"),
-	}
+	local scores = { score("P-4", 1, "FrostF"), score("P-1", 1, "Frost"), score("P-3", 0, "Mystery"), score("P-2", 0, "Frost") }
 	GetNumBattlefieldScores = function() return #scores end
 	C_PvP = {
 		GetScoreInfo = function(i) return scores[i] end,
-		GetTeamInfo = function(team) return { name = "", size = 2, rating = 2400, ratingNew = 2388, ratingMMR = 2450 + team } end,
 		IsMatchComplete = function() return complete end,
-		IsRatedArena = function() return rated == "arena" end,
-		IsInBrawl = function() return rated ~= "arena" end,
-		IsRatedSoloShuffle = function() return rated == "shuffle" end,
+		IsRatedArena = function() return played == "rated" or played == "skirmish" end,
+		IsInBrawl = function() return played == "shuffle" or played == "brawl" end,
+		IsRatedSoloShuffle = function() return played == "shuffle" end,
 	}
 
 	t.load("Collect/match.lua")
-	local section = ns.Collect.sections.match
+	local collect = ns.Collect.sections.match.collect
+	local function live()
+		return ns.Json.encode(collect())
+	end
 	fire("PLAYER_LOGIN")
 	player = SECRET
 
 	fire("UPDATE_BATTLEFIELD_SCORE")
-	t.eq("nothing before a match ends", section.collect(), nil)
-
-	complete = true
-	scores[2].damageDone = SECRET
-	fire("PVP_MATCH_COMPLETE", 1, 245)
-	t.eq("fresh scores are requested", requests, 1)
-	t.eq("a partly secret scoreboard isn't used", section.collect(), nil)
-	t.eq("nor saved", SeramateSyncDB.scoreboards, nil)
-
-	scores[2].damageDone = 5
-	scores[3].healingDone = SECRET
-	fire("UPDATE_BATTLEFIELD_SCORE")
-	t.eq("not saved while healing is secret", SeramateSyncDB.scoreboards, nil)
-	scores[3].healingDone = 6
-	now = 1003
-	fire("ADDON_RESTRICTION_STATE_CHANGED", 3, 0)
-	local match = section.collect()
-	t.eq("read once the restriction ends", #match.players, 4)
-	t.eq("keeps the time the match ended", match.endedAt, 1000)
-	t.eq("duration", match.duration, 245)
-	t.eq("winner", match.winner, 1)
-	t.eq("own team", match.team, 1)
-	t.eq("mode from team size", match.mode, "2v2")
-	t.eq("map", match.map, 1505)
-	t.eq("enemy team MMR", match.teams[2].mmr, 2451)
-	local ann, bob, sven, dora = unpack(match.players)
-	t.eq("sorted by guid", ann.guid .. bob.guid .. sven.guid .. dora.guid, "P-1P-2P-3P-4")
-	t.eq("own realm filled in", ann.realm, "TarrenMill")
-	t.eq("realm with a hyphen", sven.name .. "/" .. sven.realm, "Свен/Azjol-Nerub")
-	t.eq("spec id", ann.spec, 64)
-	t.eq("spec id from the female name", dora.spec, 64)
-	t.eq("unknown spec keeps its name", sven.specName, "Mystery")
-	t.eq("rating change", ann.ratingChange, -12)
-	t.eq("MMR", ann.mmrBefore .. ">" .. ann.mmrAfter, "2450>2440")
-	t.eq("stats sorted by id", ann.stats[1].id .. "=" .. ann.stats[1].value, "2=1")
-
-	t.eq("saved under the character, with the unit secret by then", #saved(), 1)
-	t.eq("saved key", saved()[1].key, 1000)
-	t.eq("saved fields", saved()[1].json, '{"endedAt":1000,"map":1505,"players":['
-		.. '{"damage":5,"guid":"P-1","healing":6,"spec":64},{"damage":5,"guid":"P-2","healing":6,"spec":64},'
-		.. '{"damage":5,"guid":"P-3","healing":6},{"damage":5,"guid":"P-4","healing":6,"spec":64}]}')
-
-	scores[2].damageDone = 7
-	fire("UPDATE_BATTLEFIELD_SCORE")
-	t.eq("a later reading replaces the entry", #saved(), 1)
-	t.check("with its numbers", saved()[1].json:find('"damage":7,"guid":"P-1"', 1, true))
+	t.eq("nothing before a match ends", collect(), nil)
 
 	local all = scores
+	complete, scores = true, { SECRET, SECRET, SECRET, SECRET }
+	fire("PVP_MATCH_COMPLETE", 1, 245)
+	t.eq("fresh scores are requested", requests, 1)
+	fire("ADDON_RESTRICTION_STATE_CHANGED", 3, 0)
+	tick()
+	t.eq("a secret scoreboard isn't used", collect(), nil)
+	t.eq("nor saved", SeramateSyncDB.scoreboards, nil)
+
+	-- No event says so, but now it can be read.
+	now, scores = 1003, all
+	tick()
+	t.eq("the strip shows only the player's own rating", live(),
+		'{"endedAt":1000,"players":[{"guid":"P-1","rating":2400,"ratingChange":-12}]}')
+	t.eq("and is told so", marks, 1)
+	t.eq("saved under the character, with the unit secret by then", #saved(), 1)
+	t.eq("saved key", saved()[1].key, 1000)
+	t.eq("saved whole, without names", newest(),
+		'{"duration":245,"endedAt":1000,"map":1505,"mode":"2v2","players":['
+		.. '{"damage":5,"guid":"P-1","healing":6,"spec":64},{"damage":5,"guid":"P-2","healing":6,"spec":64},'
+		.. '{"damage":5,"guid":"P-3","healing":6},{"damage":5,"guid":"P-4","healing":6,"spec":64}],'
+		.. '"rating":2400,"ratingChange":-12,"team":1,"winner":1}')
+	t.eq("then it stops trying", ticker.left, 0)
+
+	all[2].damageDone = 7
+	fire("UPDATE_BATTLEFIELD_SCORE")
+	t.eq("a later reading replaces the entry", #saved(), 1)
+	t.check("with its numbers", newest():find('"damage":7,"guid":"P-1"', 1, true))
+
 	scores = { all[1], all[2] }
 	fire("UPDATE_BATTLEFIELD_SCORE")
-	t.eq("a faction tab doesn't drop players", #section.collect().players, 4)
-	t.check("nor from the saved entry", saved()[1].json:find("P-4", 1, true))
+	t.check("a faction tab doesn't drop players", newest():find("P-4", 1, true) and newest():find('"2v2"', 1, true))
 
 	fire("PLAYER_LEAVING_WORLD")
-	scores, match = all, section.collect()
+	local old = live()
+	all[2].ratingChange, scores = 99, all
 	fire("UPDATE_BATTLEFIELD_SCORE")
-	t.check("not read again after leaving", section.collect() == match)
+	t.eq("not read again after leaving", live(), old)
+	all[2].ratingChange = -12
 
-	now, rated, scores = 2000, "shuffle", all
+	-- What can be read isn't lost for the sake of the rest.
+	now, all[3].damageDone = 2000, SECRET
+	fire("PVP_MATCH_COMPLETE", 0, 100)
+	t.check("the rating doesn't wait for everyone's totals", live():find('"endedAt":2000', 1, true))
+	t.check("and is saved without them", newest():find('"players":[],"rating":2400,"ratingChange":-12', 1, true))
+	t.check("still trying", ticker.left > 0)
+	all[3].damageDone = 5
+	tick()
+	t.check("the totals follow", newest():find('"guid":"P-3"', 1, true) and newest():find('"2v2"', 1, true))
+	t.eq("in the same entry", #saved(), 2)
+
+	fire("PLAYER_LEAVING_WORLD")
+	now, all[2].ratingChange = 2500, SECRET
+	fire("PVP_MATCH_COMPLETE", 0, 100)
+	t.check("totals are saved without the rating", newest():find('"guid":"P-3"', 1, true)
+		and not newest():find("rating", 1, true))
+	t.check("which the strip waits for", live():find('"endedAt":2000', 1, true))
+	all[2].ratingChange = 11
+	fire("PLAYER_LEAVING_WORLD")
+	t.check("the last look is as the player leaves", newest():find('"ratingChange":11', 1, true)
+		and live():find('"endedAt":2500', 1, true))
+	t.eq("and it stops trying then", ticker.left, 0)
+
+	now, played = 3000, "shuffle"
 	fire("PVP_MATCH_COMPLETE", 0, 600)
-	t.eq("the next match replaces it", section.collect().endedAt, 2000)
-	t.eq("shuffle", section.collect().mode, "shuffle")
+	t.check("a shuffle has everyone's rounds", newest():find('"guid":"P-2","healing":6,"rounds":3', 1, true)
+		and newest():find('"mode":"shuffle"', 1, true))
+	t.check("and no winner, which means nothing there", not newest():find("winner", 1, true)
+		and not newest():find("team", 1, true))
 
-	t.eq("shuffle is saved after it", saved()[2].key, 2000)
+	fire("PLAYER_LEAVING_WORLD")
 
-	instance, now = "pvp", 3000
+	-- The rounds can come last, and stay once they are known.
+	now = 3500
+	for _, row in ipairs(all) do row.stats = SECRET end
 	fire("PVP_MATCH_COMPLETE", 0, 600)
-	t.eq("a battleground is still read", section.collect().endedAt, 3000)
-	t.eq("but not saved", #saved(), 2)
+	t.check("still trying for the rounds", ticker.left > 0 and not newest():find("rounds", 1, true))
+	for _, row in ipairs(all) do row.stats = { { pvpStatID = 9, pvpStatValue = 2 } } end
+	tick()
+	t.check("which then come", ticker.left == 0 and newest():find('"rounds":2', 1, true))
+	local whole, shown = newest(), live()
+	for _, row in ipairs(all) do row.stats = nil end
+	played = "nothing the game remembers"
+	fire("PLAYER_LEAVING_WORLD")
+	t.eq("leaving takes nothing away", newest(), whole)
+	t.eq("nor on the strip", live(), shown)
 
-	instance = "arena"
-	for at = 4001, 4100 do
+	now, played = 4000, "skirmish"
+	fire("PVP_MATCH_COMPLETE", 0, 600)
+	t.check("a skirmish has no rating", newest():find('"skirmish"', 1, true) and not newest():find("rating", 1, true))
+	t.eq("on the strip neither", live(), '{"endedAt":4000,"players":[{"guid":"P-1"}]}')
+
+	local count = #saved()
+	now = 4010
+	fire("PVP_MATCH_COMPLETE", 0, 600)
+	t.eq("the same match again is no other", #saved(), count)
+	fire("PLAYER_LEAVING_WORLD")
+	instance, now = "pvp", 5000
+	fire("PVP_MATCH_COMPLETE", 0, 600)
+	t.eq("battlegrounds aren't saved", #saved(), count)
+	t.check("nor shown", live():find('"endedAt":4000', 1, true))
+
+	instance, played = "arena", "rated"
+	for at = 6001, 6100 do
+		fire("PLAYER_LEAVING_WORLD")
 		now = at
 		fire("PVP_MATCH_COMPLETE", 0, 600)
 	end
 	t.eq("keeps 100 matches", #saved(), 100)
-	t.eq("oldest first", saved()[1].key .. ">" .. saved()[100].key, "4001>4100")
+	t.eq("oldest first", saved()[1].key .. ">" .. saved()[100].key, "6001>6100")
 
-	SeramateSyncDB.scoreboards["Player-1-CD"] = { { key = 1, json = "{}" } }
-	now = 5000
+	SeramateSyncDB.scoreboards["P-9"] = { { key = 1, json = "{}" } }
+	fire("PLAYER_LEAVING_WORLD")
+	now = 7000
 	fire("PVP_MATCH_COMPLETE", 0, 600)
-	t.eq("other characters keep theirs", #saved("Player-1-CD"), 1)
+	t.eq("other characters keep theirs", #saved("P-9"), 1)
 
-	local json = ns.Json.encode(section.collect())
-	print(string.format("scoreboard: %d bytes for 4 players", #json))
+	print(string.format("on the strip: %d bytes; saved: %d bytes for 4 players", #live(), #newest()))
 
+	ns.Sync = nil
 	for _, name in ipairs(names) do
 		_G[name] = before[name]
 	end

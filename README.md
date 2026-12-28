@@ -3,22 +3,20 @@
 [![CI](https://github.com/okwinza/seramate-sync/actions/workflows/ci.yml/badge.svg)](https://github.com/okwinza/seramate-sync/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/okwinza/seramate-sync)](https://github.com/okwinza/seramate-sync/releases/latest)
 
-World of Warcraft retail addon that links the running game to the [Seramate](https://seramate.com) desktop app in
-real time. The app sees:
+World of Warcraft retail addon for the [Seramate](https://seramate.com) desktop app. It does three things:
 
-- which character you are playing, with its spec and talents
-- the gear it wears
-- where it is: zone, map coordinates, and the instance if it is in one
-- the scoreboard of a match when it ends, up to 40 players
+- Turns the combat log on when you enter an arena and off when you leave, which is what the app reads your matches
+  from. A log that you or another addon started is left running.
+- Tells the app which character you are playing, with its spec and talents, and where it is.
+- Keeps your last arena scoreboards, so that the app can check its own numbers and fill in rating changes.
 
-It also turns the combat log on when you enter an arena and off when you leave. A log that you or another
-addon started is left running.
+The app needs only the first for your matches. The rest is a convenience, and may be missing.
 
 ## Install
 
 1. Download `SeramateSync-<version>.zip` from the [latest release](https://github.com/okwinza/seramate-sync/releases/latest).
 2. Unzip it into `World of Warcraft/_retail_/Interface/AddOns/`.
-3. Restart the game. `/reload` doesn't find new addons.
+3. If the game is running, type `/reload`.
 
 The addon also turns on Advanced Combat Logging (Options > Network), which adds positions and health to the log.
 It stays on when you leave the arena. `/ssync log off` keeps the addon from changing it.
@@ -38,13 +36,12 @@ Addons can't use the network, so the addon draws its data as a small block of co
 top-left corner. The app can read it while the game runs windowed or borderless, with nothing covering that corner.
 It shows:
 
-- for about a second when your character changes or a match ends, and briefly every five minutes
-- for a fifth of a second when you stop somewhere new, at most every 30 seconds
-- for a moment when you change gear, and after loading screens
+- for about a second when your character changes or an arena match changed your rating, and briefly every five minutes
+- for a fifth of a second when you stop somewhere new, at most every 30 seconds, and after loading screens
 
 Two things are saved to disk, in the addon's SavedVariables file: its settings, and each character's last 100 arena
-scoreboards. Those have no names, only each player's game id (GUID), spec, damage and healing. The app checks its own
-totals against them. Anything else that the app doesn't see on screen, it doesn't get.
+matches. Those have the arena, the result, your rating and what the match did to it, and for each player the game id
+(GUID), spec, damage, healing and rounds won, but no names. The game writes the file when you log out, `/reload` or exit.
 
 Nothing is read or shown in combat, encounters, keystones or PvP matches. Changes wait until they end.
 
