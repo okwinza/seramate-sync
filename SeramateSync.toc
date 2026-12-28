@@ -1,6 +1,6 @@
 ## Interface: 120007, 120100, 120107
 ## Title: Seramate Sync
-## Notes: Tells the Seramate desktop app who you are playing, where you are, what you wear and how your matches ended, and logs arena combat for it.
+## Notes: Tells the Seramate desktop app who you are playing, where you are and how a match changed your rating, logs arena combat for it, and keeps your last arena scoreboards.
 ## Author: Seramate
 ## Version: @project-version@
 ## SavedVariables: SeramateSyncDB
@@ -14,7 +14,6 @@ Core\collect.lua
 Collect\character.lua
 Collect\match.lua
 Collect\place.lua
-Collect\gear.lua
 Core\sync.lua
 Core\logging.lua
 Core\init.lua

@@ -32,7 +32,7 @@ that, so out of scope: the addon is a live link and saves nothing but its settin
 
 ## Match data
 
-The scoreboard, team ratings and result **already ship** in `match`.
+The scoreboard and result are **already saved**, and the rating change **already ships** in `match`.
 
 | Data | API | Readable when | Recommendation |
 |---|---|---|---|
