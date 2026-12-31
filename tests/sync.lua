@@ -1,6 +1,7 @@
 -- Drives the real scheduler and event wiring against a fake clock and client.
 return function(t)
 	local ns = t.ns
+	ns.Codec.MAX_PAYLOAD = 1400 -- most messages in one frame, which makes them easy to count
 	local now, timers, frames = 0, {}, {}
 	local combat, pvpMatch, dispatching = false, false, false
 	local shown, hidden = {}, 0
@@ -114,6 +115,10 @@ return function(t)
 	t.load("Core/logging.lua")
 	t.load("Core/init.lua")
 
+	-- The second showing has a test of its own, and would only disturb the counts of the others.
+	local AGAIN = ns.Sync.AGAIN_SECONDS
+	ns.Sync.AGAIN_SECONDS = 1e9
+
 	-- Message text of a single-frame message.
 	local function text(bytes)
 		local chars = {}
@@ -137,7 +142,7 @@ return function(t)
 	fire("PLAYER_ENTERING_WORLD")
 	t.eq("nothing before the debounce", #shown, 0)
 	advance(20)
-	t.eq("three passes of the one section with data", #shown, ns.Sync.PASSES)
+	t.eq("once, the one section with data", #shown, 1)
 	t.check("message envelope", text(shown[1]):match(
 		'^{"v":1,"session":"%x+","section":"gear","rev":1,"at":1766600000,"guid":"Player%-1%-AB","data":{"ilvl":1}}$'))
 	t.check("strip is hidden afterwards", hidden > 0)
@@ -148,7 +153,7 @@ return function(t)
 	rating = 2400
 	fire("RATED")
 	advance(20)
-	t.eq("sent once the data arrives", #shown, ns.Sync.PASSES)
+	t.eq("sent once the data arrives", #shown, 1)
 	t.check("carries the rating", text(shown[1]):find('"rating":2400', 1, true))
 
 	shown = {}
@@ -166,7 +171,7 @@ return function(t)
 	pvpMatch = false
 	fire("ADDON_RESTRICTION_STATE_CHANGED", 3, 0)
 	advance(20)
-	t.eq("sent after the match", #shown, ns.Sync.PASSES)
+	t.eq("sent after the match", #shown, 1)
 	t.check("revision went up", text(shown[1]):find('"rev":2', 1, true))
 
 	shown = {}
@@ -183,7 +188,7 @@ return function(t)
 	combat = false
 	fire("PLAYER_REGEN_ENABLED")
 	advance(20)
-	t.eq("the rest follows after combat", #shown, ns.Sync.PASSES)
+	t.eq("the rest follows after combat", #shown, 1)
 
 	shown = {}
 	gear = { ilvl = 5 }
@@ -199,18 +204,43 @@ return function(t)
 	fire("ADDON_RESTRICTION_STATE_CHANGED", 3, 0)
 	advance(20)
 
+	shown, ns.Sync.AGAIN_SECONDS = {}, AGAIN
+	gear = { ilvl = 5, set = 2 }
+	fire("GEAR")
+	advance(20)
+	t.eq("a change is shown once", #shown, 1)
+	gear = { ilvl = 5 }
+	fire("GEAR")
+	advance(20)
+	t.eq("so is the next", #shown, 2)
+	advance(AGAIN)
+	t.eq("a minute later only the newest, once more", #shown, 3)
+	t.eq("as the same message, so that a reader can fill gaps", table.concat(shown[3], ","), table.concat(shown[2], ","))
+	SlashCmdList.SERAMATESYNC("off")
+	SlashCmdList.SERAMATESYNC("on")
+	gear = { ilvl = 5, set = 4 }
+	fire("GEAR")
+	advance(5)
+	SlashCmdList.SERAMATESYNC("off")
+	shown = {}
+	advance(AGAIN)
+	t.eq("not while the strip is off", #shown, 0)
+	SlashCmdList.SERAMATESYNC("on")
+	ns.Sync.AGAIN_SECONDS = 1e9
+	advance(ns.Sync.RESEND_SECONDS - now % ns.Sync.RESEND_SECONDS + 5) -- past the next repeat
+
 	shown = {}
 	advance(ns.Sync.RESEND_SECONDS)
-	t.eq("periodic resend, one pass each", #shown, 2)
+	t.eq("periodic resend, once each", #shown, 2)
 
 	-- Registered this late, so that the counts above don't include it.
 	local spot = 1
-	local place = { id = "place", rest = 30, quiet = true, collect = function() return { spot = spot } end }
+	local place = { id = "place", rest = 30, quiet = true, collect = function(isFresh) return { spot = spot, isFresh = isFresh } end }
 	ns.Collect.register(place)
 	shown = {}
 	ns.Sync.mark("place")
 	advance(5)
-	t.eq("a section can ask for a single pass", #shown, 1)
+	t.eq("a quiet section is shown", #shown, 1)
 	for step = 2, 5 do
 		spot = step
 		ns.Sync.mark("place")
@@ -223,11 +253,11 @@ return function(t)
 	gear = { ilvl = 6 }
 	fire("GEAR")
 	advance(5)
-	t.eq("other sections don't wait for it", #shown, 2 + ns.Sync.PASSES)
+	t.eq("other sections don't wait for it", #shown, 3)
 	spot = 6
 	SlashCmdList.SERAMATESYNC("now")
 	advance(5)
-	t.check("now reads it without waiting", played('"spot":6'))
+	t.check("now reads it without waiting, and anew", played('{"isFresh":true,"spot":6}'))
 
 	advance(20)
 	shown = {}
@@ -251,7 +281,7 @@ return function(t)
 	gear = { blob = ("x"):rep(3000) }
 	fire("GEAR")
 	advance(20)
-	t.eq("long message uses several frames", #shown, 3 * ns.Sync.PASSES)
+	t.eq("long message uses several frames", #shown, 3)
 	t.eq("part 2 of 3", shown[2][7] .. "/" .. shown[2][8], "2/3")
 
 	game = { endedAt = 400 }
@@ -287,7 +317,7 @@ return function(t)
 	t.eq("nothing plays on a loading screen", #shown, 0)
 	fire("PLAYER_ENTERING_WORLD")
 	advance(20)
-	t.eq("both follow afterwards", #shown, 2 * ns.Sync.PASSES)
+	t.eq("both follow afterwards", #shown, 2)
 	local after = text(shown[1]) .. text(shown[2])
 	t.check("the match that just ended is one of them", after:find('"endedAt":500', 1, true))
 	t.check("and the change is the other", after:find('"ilvl":8', 1, true))
@@ -296,7 +326,7 @@ return function(t)
 	fire("RATED")
 	advance(2)
 	rating, shown = 2500, {}
-	advance(ns.Sync.RESEND_SECONDS + 20)
+	advance(ns.Sync.RETRY_SECONDS + 20)
 	t.check("missing data is tried again without an event", played('"rating":2500'))
 
 	shown, gear = {}, { ilvl = 9 }
@@ -331,7 +361,7 @@ return function(t)
 	shown, gear = {}, { ilvl = 10 }
 	fire("GEAR")
 	advance(20)
-	t.check("each login has its own session", oldSession and text(shown[1]):match('"session":"(%x+)"') ~= oldSession)
+	t.check("each login has its own session", oldSession and text(shown[#shown]):match('"session":"(%x+)"') ~= oldSession)
 
 	local printed = {}
 	local realPrint = print

@@ -10,7 +10,7 @@ ns.Strip = Strip
 
 Strip.CELL = 4
 Strip.COLUMNS = 160
-Strip.MAX_ROWS = 24
+Strip.MAX_ROWS = 2 -- readers take up to 24, but then players notice
 
 local strip
 local textures = {}

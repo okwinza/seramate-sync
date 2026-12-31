@@ -1,6 +1,6 @@
 ## Interface: 120007, 120100, 120107
 ## Title: Seramate Sync
-## Notes: Tells the Seramate desktop app who you are playing, where you are and how a match changed your rating, logs arena combat for it, and keeps your last arena scoreboards.
+## Notes: Tells the Seramate desktop app who you are playing and where you are, logs arena combat for it, and keeps your last arena scoreboards.
 ## Author: Seramate
 ## Version: @project-version@
 ## SavedVariables: SeramateSyncDB

@@ -3,9 +3,10 @@ local _, ns = ...
 -- Collects sections that changed and plays them on the strip.
 local Sync = {
 	FRAME_SECONDS = 0.2, -- how long a frame stays up; readers sample about every 0.1 s
-	PASSES = 3, -- how often a changed section is shown, as nothing confirms it was read
+	AGAIN_SECONDS = 60, -- a changed section is shown once more after this, as nothing confirms it was read
 	DEBOUNCE_SECONDS = 1, -- events come in bursts
-	RESEND_SECONDS = 300, -- lets a reader that started late catch up
+	RESEND_SECONDS = 900, -- lets a reader that started late catch up
+	RETRY_SECONDS = 300, -- for what the game had no data for
 }
 ns.Sync = Sync
 
@@ -13,11 +14,12 @@ local Util, Json, Codec, Collect = ns.Util, ns.Json, ns.Codec, ns.Collect
 
 local db, guid, session, messageId
 local dirty = {}
-local current = {} -- section id -> { json, rev, at }
+local current = {} -- section id -> { json, rev, at, frames }
 local problems = {} -- section id -> why the last collect gave nothing
 local again = {} -- section id -> true to send it even if it is the same
 local resting = {} -- section id -> timer that ends its rest
-local queue = {} -- { id, frames, index, passes }
+local repeats = {} -- section id -> timer that shows a change once more
+local queue = {} -- { id, frames, index }
 local flushTimer, playTicker
 local inWorld = false
 
@@ -57,12 +59,7 @@ local function playNext()
 	ns.Strip.show(item.frames[item.index])
 	item.index = item.index + 1
 	if item.index > #item.frames then
-		item.index = 1
-		item.passes = item.passes - 1
 		table.remove(queue, 1)
-		if item.passes > 0 then
-			queue[#queue + 1] = item
-		end
 	end
 end
 
@@ -74,26 +71,38 @@ local function play()
 	playNext()
 end
 
-local function enqueue(id, passes)
+local function enqueue(id)
 	for i = #queue, 1, -1 do
 		if queue[i].id == id then
 			table.remove(queue, i)
 		end
 	end
-	local entry = current[id]
+	queue[#queue + 1] = { id = id, frames = current[id].frames, index = 1 }
+end
+
+-- Made once for each change: with the same message id a reader can fill in later what it missed the first time.
+local function framesOf(id, entry)
 	local message = string.format(
 		'{"v":%d,"session":"%s","section":"%s","rev":%d,"at":%d,"guid":"%s","data":%s}',
 		Codec.VERSION, session, id, entry.rev, entry.at, guid, entry.json)
 	messageId = (messageId + 1) % 65536
-	local frames = Codec.frames(messageId, message)
-	if frames then
-		queue[#queue + 1] = { id = id, frames = frames, index = 1, passes = passes }
-	else
-		problems[id] = "too large for the strip"
-	end
+	return Codec.frames(messageId, message)
 end
 
 local schedule
+
+local function showOnceMore(id)
+	if repeats[id] then
+		repeats[id]:Cancel()
+	end
+	repeats[id] = C_Timer.NewTimer(Sync.AGAIN_SECONDS, function()
+		repeats[id] = nil
+		if db.settings.strip then
+			enqueue(id)
+			play()
+		end
+	end)
+end
 
 -- Changes wait until the rest is over.
 local function rest(id, seconds)
@@ -105,7 +114,7 @@ end
 
 local function update(id)
 	local section = Collect.sections[id]
-	local ok, data = pcall(section.collect)
+	local ok, data = pcall(section.collect, again[id])
 	if not ok then
 		problems[id] = tostring(data)
 		return
@@ -123,9 +132,18 @@ local function update(id)
 		return
 	end
 	again[id] = nil
-	current[id] = { rev = (last and last.rev or 0) + (isSame and 0 or 1), at = time(), json = json }
+	local entry = { rev = (last and last.rev or 0) + (isSame and 0 or 1), at = time(), json = json }
+	entry.frames = framesOf(id, entry)
+	if not entry.frames then
+		problems[id] = "too large for the strip"
+		return
+	end
+	current[id] = entry
 	if db.settings.strip then
-		enqueue(id, section.quiet and 1 or Sync.PASSES)
+		enqueue(id)
+		if not section.quiet then
+			showOnceMore(id)
+		end
 		if section.rest then
 			rest(id, section.rest)
 		end
@@ -208,7 +226,7 @@ function Sync.resend()
 	end
 	for _, id in ipairs(Collect.order) do
 		if current[id] and not queued[id] and not Collect.sections[id].quiet then
-			enqueue(id, 1)
+			enqueue(id)
 		end
 	end
 	play()
@@ -252,10 +270,10 @@ function Sync.init()
 	guid = UnitGUID("player")
 	session = string.format("%04x%04x", math.random(0, 65535), math.random(0, 65535))
 	messageId = math.random(0, 65535)
-	C_Timer.NewTicker(Sync.RESEND_SECONDS, function()
+	C_Timer.NewTicker(Sync.RESEND_SECONDS, Sync.resend)
+	C_Timer.NewTicker(Sync.RETRY_SECONDS, function()
 		for problem in pairs(problems) do
 			Sync.mark(problem)
 		end
-		Sync.resend()
 	end)
 end

@@ -1,7 +1,7 @@
 -- The strip on a stub screen, read back by position and color, plus the codec's framing.
 -- Unpacks bits on its own: reusing Codec.cells here would hide its bugs.
 
-local CELL, COLUMNS, MAX_ROWS = 4, 160, 24
+local CELL, COLUMNS, MAX_ROWS = 4, 160, 2
 
 local STUBBED = { "CreateFrame", "GetPhysicalScreenSize" }
 
@@ -156,7 +156,7 @@ return function(t)
 	end
 	eq("Adler-32", checksum("Wikipedia"), "11E60398")
 
-	local message = ("0123456789"):rep(300) -- 3000 bytes
+	local message = ("0123456789"):rep(25) -- 250 bytes
 	local parts = Codec.frames(0x1234, message)
 	eq("parts", #parts, 3)
 	local joined, sizes = "", {}
@@ -171,14 +171,15 @@ return function(t)
 			joined = joined .. string.char(bytes[k])
 		end
 	end
-	eq("part sizes", table.concat(sizes, ","), "1400,1400,200")
+	eq("part sizes", table.concat(sizes, ","), "106,106,38")
 	check("parts join to the message", joined == message)
-	eq("exact fit stays one part", #Codec.frames(1, ("x"):rep(1400)), 1)
-	eq("one byte more makes two", #Codec.frames(1, ("x"):rep(1401)), 2)
-	eq("longest message", #Codec.frames(1, ("x"):rep(1400 * 255)), 255)
-	eq("too long", Codec.frames(1, ("x"):rep(1400 * 255 + 1)), nil)
-	check("a full frame fits the strip",
-		#Codec.cells(Codec.frame(1, 1, 1, ("x"):rep(Codec.MAX_PAYLOAD))) <= COLUMNS * MAX_ROWS)
+	eq("exact fit stays one part", #Codec.frames(1, ("x"):rep(106)), 1)
+	eq("one byte more makes two", #Codec.frames(1, ("x"):rep(107)), 2)
+	eq("longest message", #Codec.frames(1, ("x"):rep(106 * 255)), 255)
+	eq("too long", Codec.frames(1, ("x"):rep(106 * 255 + 1)), nil)
+	eq("a full frame fills the strip and no more",
+		#Codec.cells(Codec.frame(1, 1, 1, ("x"):rep(Codec.MAX_PAYLOAD))), COLUMNS * MAX_ROWS)
+	eq("which is 8 pixels tall", Strip.MAX_ROWS * Strip.CELL, 8)
 
 	for _, name in ipairs(STUBBED) do
 		_G[name] = saved[name]

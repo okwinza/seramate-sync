@@ -3,8 +3,8 @@ local _, ns = ...
 local Util, Json = ns.Util, ns.Json
 local str, num, call = Util.str, Util.num, Util.call
 
--- The arena match that just ended. It goes into the saved variables whole, as the game's scoreboard has it, and
--- the strip shows only what it did to the player's own rating.
+-- The arena match that just ended. It goes into the saved variables as the game's scoreboard has it, and nothing of
+-- it is shown on the strip.
 
 local MAX_SAVED = 100 -- matches per character
 
@@ -21,7 +21,6 @@ local RETRIES = 60
 
 local open -- the finished match the player is still in, with what could be read of it so far
 local retry -- timer that reads it again
-local last -- what collect returns
 local owner -- GUID of the character playing
 
 local specIds
@@ -191,15 +190,6 @@ local function save(match)
 	end
 end
 
-local function show(match)
-	local own = match.isRated and match.own or {}
-	last = {
-		endedAt = match.endedAt,
-		players = Json.array({ { guid = owner, rating = own.rating, ratingChange = own.ratingChange } }),
-	}
-	ns.Sync.mark("match")
-end
-
 local function stopRetrying()
 	if retry then
 		retry:Cancel()
@@ -260,9 +250,6 @@ local function read()
 	readMode(open, rows)
 	open.own = own or open.own
 	save(open)
-	if open.own then
-		show(open)
-	end
 	if isDone(open) then
 		stopRetrying()
 	end
@@ -304,10 +291,3 @@ frame:SetScript("OnEvent", function(_, event, winner, duration)
 	end
 	read()
 end)
-
-ns.Collect.register({
-	id = "match",
-	collect = function()
-		return last
-	end,
-})

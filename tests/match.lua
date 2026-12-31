@@ -8,7 +8,7 @@ return function(t)
 		before[name] = _G[name]
 	end
 
-	local frame, marks = {}, 0
+	local frame = {}
 	CreateFrame = function()
 		function frame:RegisterEvent() end
 		function frame:SetScript(_, fn) self.fn = fn end
@@ -17,10 +17,6 @@ return function(t)
 	local function fire(event, ...)
 		frame.fn(frame, event, ...)
 	end
-	ns.Sync = { mark = function(id)
-		t.eq("marks its own section", id, "match")
-		marks = marks + 1
-	end }
 
 	-- The timer that tries again, run by hand.
 	local ticker
@@ -81,15 +77,12 @@ return function(t)
 	}
 
 	t.load("Collect/match.lua")
-	local collect = ns.Collect.sections.match.collect
-	local function live()
-		return ns.Json.encode(collect())
-	end
+	t.eq("nothing of it is on the strip", #ns.Collect.order, 0)
 	fire("PLAYER_LOGIN")
 	player = SECRET
 
 	fire("UPDATE_BATTLEFIELD_SCORE")
-	t.eq("nothing before a match ends", collect(), nil)
+	t.eq("nothing before a match ends", SeramateSyncDB.scoreboards, nil)
 
 	local all = scores
 	complete, scores = true, { SECRET, SECRET, SECRET, SECRET }
@@ -97,15 +90,11 @@ return function(t)
 	t.eq("fresh scores are requested", requests, 1)
 	fire("ADDON_RESTRICTION_STATE_CHANGED", 3, 0)
 	tick()
-	t.eq("a secret scoreboard isn't used", collect(), nil)
-	t.eq("nor saved", SeramateSyncDB.scoreboards, nil)
+	t.eq("a secret scoreboard isn't saved", SeramateSyncDB.scoreboards, nil)
 
 	-- No event says so, but now it can be read.
 	now, scores = 1003, all
 	tick()
-	t.eq("the strip shows only the player's own rating", live(),
-		'{"endedAt":1000,"players":[{"guid":"P-1","rating":2400,"ratingChange":-12}]}')
-	t.eq("and is told so", marks, 1)
 	t.eq("saved under the character, with the unit secret by then", #saved(), 1)
 	t.eq("saved key", saved()[1].key, 1000)
 	t.eq("saved whole, without names", newest(),
@@ -125,17 +114,16 @@ return function(t)
 	t.check("a faction tab doesn't drop players", newest():find("P-4", 1, true) and newest():find('"2v2"', 1, true))
 
 	fire("PLAYER_LEAVING_WORLD")
-	local old = live()
+	local old = newest()
 	all[2].ratingChange, scores = 99, all
 	fire("UPDATE_BATTLEFIELD_SCORE")
-	t.eq("not read again after leaving", live(), old)
+	t.eq("not read again after leaving", newest(), old)
 	all[2].ratingChange = -12
 
 	-- What can be read isn't lost for the sake of the rest.
 	now, all[3].damageDone = 2000, SECRET
 	fire("PVP_MATCH_COMPLETE", 0, 100)
-	t.check("the rating doesn't wait for everyone's totals", live():find('"endedAt":2000', 1, true))
-	t.check("and is saved without them", newest():find('"players":[],"rating":2400,"ratingChange":-12', 1, true))
+	t.check("the rating doesn't wait for everyone's totals", newest():find('"players":[],"rating":2400,"ratingChange":-12', 1, true))
 	t.check("still trying", ticker.left > 0)
 	all[3].damageDone = 5
 	tick()
@@ -147,11 +135,9 @@ return function(t)
 	fire("PVP_MATCH_COMPLETE", 0, 100)
 	t.check("totals are saved without the rating", newest():find('"guid":"P-3"', 1, true)
 		and not newest():find("rating", 1, true))
-	t.check("which the strip waits for", live():find('"endedAt":2000', 1, true))
 	all[2].ratingChange = 11
 	fire("PLAYER_LEAVING_WORLD")
-	t.check("the last look is as the player leaves", newest():find('"ratingChange":11', 1, true)
-		and live():find('"endedAt":2500', 1, true))
+	t.check("the last look is as the player leaves", newest():find('"ratingChange":11', 1, true))
 	t.eq("and it stops trying then", ticker.left, 0)
 
 	now, played = 3000, "shuffle"
@@ -171,17 +157,15 @@ return function(t)
 	for _, row in ipairs(all) do row.stats = { { pvpStatID = 9, pvpStatValue = 2 } } end
 	tick()
 	t.check("which then come", ticker.left == 0 and newest():find('"rounds":2', 1, true))
-	local whole, shown = newest(), live()
+	local whole = newest()
 	for _, row in ipairs(all) do row.stats = nil end
 	played = "nothing the game remembers"
 	fire("PLAYER_LEAVING_WORLD")
 	t.eq("leaving takes nothing away", newest(), whole)
-	t.eq("nor on the strip", live(), shown)
 
 	now, played = 4000, "skirmish"
 	fire("PVP_MATCH_COMPLETE", 0, 600)
 	t.check("a skirmish has no rating", newest():find('"skirmish"', 1, true) and not newest():find("rating", 1, true))
-	t.eq("on the strip neither", live(), '{"endedAt":4000,"players":[{"guid":"P-1"}]}')
 
 	local count = #saved()
 	now = 4010
@@ -191,7 +175,6 @@ return function(t)
 	instance, now = "pvp", 5000
 	fire("PVP_MATCH_COMPLETE", 0, 600)
 	t.eq("battlegrounds aren't saved", #saved(), count)
-	t.check("nor shown", live():find('"endedAt":4000', 1, true))
 
 	instance, played = "arena", "rated"
 	for at = 6001, 6100 do
@@ -208,9 +191,8 @@ return function(t)
 	fire("PVP_MATCH_COMPLETE", 0, 600)
 	t.eq("other characters keep theirs", #saved("P-9"), 1)
 
-	print(string.format("on the strip: %d bytes; saved: %d bytes for 4 players", #live(), #newest()))
+	print(string.format("saved: %d bytes for 4 players", #newest()))
 
-	ns.Sync = nil
 	for _, name in ipairs(names) do
 		_G[name] = before[name]
 	end

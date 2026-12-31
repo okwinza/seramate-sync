@@ -34,19 +34,9 @@ return function(t)
 		stub("UnitGUID", returns("Player-1-A"))
 		stub("UnitFullName", returns("Лёд", "Realm"))
 		stub("UnitClass", returns("Magier", "MAGE", 8))
-		stub("UnitRace", returns("Mensch", "Human", 1))
-		stub("UnitSex", returns(2))
-		stub("UnitFactionGroup", returns("Alliance", "Allianz"))
 		stub("UnitLevel", returns(90))
 		stub("GetRealmName", returns("Twisting Nether"))
-		stub("GetNormalizedRealmName", returns("TwistingNether"))
 		stub("GetCurrentRegionName", returns("EU"))
-		stub("GetLootSpecialization", returns(0))
-		stub("GetBuildInfo", returns("12.1.7", "70000", "Dec 1 2026", 120107))
-		stub("GetLocale", returns("deDE"))
-		stub("GetCurrentTitle", returns(0))
-		stub("IsInGuild", returns(true))
-		stub("GetGuildInfo", returns(nil))
 		stub("C_SpecializationInfo", {
 			GetSpecialization = returns(3),
 			GetSpecializationInfo = function(index)
@@ -66,12 +56,14 @@ return function(t)
 
 		local data = collect()
 		eq("spec id", data.spec, 64)
-		eq("role", data.role, "DAMAGER")
-		eq("class token, not the localised name", data.class, "MAGE")
+		eq("no class next to a spec", data.class, nil)
 		eq("PvP talents are sorted", Json.encode(data.pvpTalents), "[10,20,30]")
-		eq("loot spec 0 means none", data.lootSpec, nil)
-		eq("title 0 means none", data.title, nil)
-		check("guild name still loading", data.inGuild == true and data.guild == nil)
+		local fields = {}
+		for name in pairs(data) do
+			fields[#fields + 1] = name
+		end
+		table.sort(fields)
+		eq("only what the app reads", table.concat(fields, ","), "guid,heroTalent,level,loadout,name,pvpTalents,realm,region,spec")
 		eq("loadout", data.loadout, "BUILD-A")
 
 		staged, build = true, "BUILD-B"
@@ -84,15 +76,14 @@ return function(t)
 		stub("C_SpecializationInfo", nil)
 		stub("C_Traits", {})
 		data = collect()
-		check("a missing API costs only its field", data.realm == nil and data.level == nil and data.spec == nil
+		check("a missing API costs only its field, and without a spec there is the class token", data.realm == nil and data.level == nil and data.spec == nil
 			and data.pvpTalents == nil and data.loadout == nil and data.class == "MAGE" and data.heroTalent == 40)
 
-		stub("UnitSex", returns(SECRET))
-		stub("GetCurrentTitle", returns(SECRET))
+		stub("UnitLevel", returns(SECRET))
+		stub("GetCurrentRegionName", returns(SECRET))
 		stub("UnitClass", returns(SECRET, "MAGE", SECRET))
 		data = collect()
-		check("secret values are dropped", data.sex == nil and data.title == nil and data.classId == nil
-			and data.class == "MAGE")
+		check("secret values are dropped", data.level == nil and data.region == nil and data.class == "MAGE")
 
 		stub("UnitGUID", returns(SECRET))
 		eq("no section without a GUID", collect(), nil)

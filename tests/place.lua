@@ -21,14 +21,31 @@ return function(t)
 
 	t.load("Collect/place.lua")
 	local section = ns.Collect.sections.place
+	local isFresh = true
 	local function read()
-		local data = section.collect()
+		local data = section.collect(isFresh)
 		return data and ns.Json.encode(data)
 	end
 
 	local OPEN = '{"map":2339,"subzone":"The Forgegrounds","x":45.7,"y":30,"zone":"Dornogal"}'
 	eq("open world", read(), OPEN)
 	print("place: " .. read())
+
+	isFresh = false
+	position = { x = 0.6, y = 0.7 }
+	eq("a walk through the same subzone changes nothing", read(), OPEN)
+	GetSubZoneText = function() return "Coreway" end
+	local WALKED = '{"map":2339,"subzone":"Coreway","x":60,"y":70,"zone":"Dornogal"}'
+	eq("another subzone does", read(), WALKED)
+	position = { x = 0.1, y = 0.2 }
+	eq("and keeps its first coordinates", read(), WALKED)
+	isFresh = true
+	eq("what is sent in any case is read anew", read(), '{"map":2339,"subzone":"Coreway","x":10,"y":20,"zone":"Dornogal"}')
+	local stops = false
+	for _, event in ipairs(section.events) do
+		stops = stops or event == "PLAYER_STOPPED_MOVING"
+	end
+	eq("stopping isn't an event", stops, false)
 
 	where = { "Nagrand Arena", "arena", 0, "", 0, 0, false, 1505 }
 	position = nil

@@ -13,7 +13,7 @@ Codec.VERSION = 1
 Codec.KIND_DATA = 1
 Codec.HEADER = 10
 Codec.TRAILER = 4
-Codec.MAX_PAYLOAD = 1400
+Codec.MAX_PAYLOAD = 106 -- with header and trailer exactly two rows of the strip, 8 pixels
 Codec.MAX_PARTS = 255
 
 local floor = math.floor

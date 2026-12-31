@@ -33,11 +33,11 @@ It stays on when you leave the arena. `/ssync log off` keeps the addon from chan
 ## How it works
 
 Addons can't use the network, so the addon draws its data as a small block of colored cells in the game window's
-top-left corner. The app can read it while the game runs windowed or borderless, with nothing covering that corner.
-It shows:
+top-left corner, at most 8 pixels tall. The app can read it while the game runs windowed or borderless, with nothing
+covering that corner. It shows:
 
-- for about a second when your character changes or an arena match changed your rating, and briefly every five minutes
-- for a fifth of a second when you stop somewhere new, at most every 30 seconds, and after loading screens
+- for about 0.8 seconds when your character changes, once more a minute later, and then every 15 minutes
+- for less than half a second when you enter another zone or subzone, at most every 30 seconds, and after loading screens
 
 Two things are saved to disk, in the addon's SavedVariables file: its settings, and each character's last 100 arena
 matches. Those have the arena, the result, your rating and what the match did to it, and for each player the game id

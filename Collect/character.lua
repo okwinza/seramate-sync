@@ -3,8 +3,8 @@ local _, ns = ...
 local Util, Json = ns.Util, ns.Json
 local str, num, bool, call, positive = Util.str, Util.num, Util.bool, Util.call, Util.positive
 
--- Who the player is and how the character is set up. Stats and item level are left out on
--- purpose: buffs, gear swaps and loot move them, so they would put this whole section on the strip again.
+-- Who the player is and how the character is set up. Only what the desktop app or its server reads: every
+-- 60 bytes are another row of the strip, and every other thing that can change shows it once more.
 
 local savedConfig, savedLoadout
 
@@ -49,40 +49,21 @@ local function collect()
 		return nil
 	end
 
-	local _, class, classId = call(UnitClass, "player")
-	local _, race, raceId = call(UnitRace, "player")
-	local spec, role = Util.specialization()
-	local version, build, _, interface = call(GetBuildInfo)
+	local spec = Util.specialization()
+	local _, class = call(UnitClass, "player")
 
 	return {
 		guid = guid,
 		name = name,
 		realm = str(call(GetRealmName)),
-		realmNormalized = str(call(GetNormalizedRealmName)),
 		region = str(call(GetCurrentRegionName)),
-		class = str(class),
-		classId = num(classId),
-		race = str(race),
-		raceId = num(raceId),
-		sex = num(call(UnitSex, "player")),
-		faction = str((call(UnitFactionGroup, "player"))),
+		-- A spec says it too, but new characters have none.
+		class = not spec and str(class) or nil,
 		level = num(call(UnitLevel, "player")),
 		spec = spec,
-		role = role,
-		lootSpec = positive(call(GetLootSpecialization)),
 		heroTalent = positive(call(ClassTalents.GetActiveHeroTalentSpec)),
 		loadout = loadout(ClassTalents, Traits),
 		pvpTalents = pvpTalents(Spec),
-		-- The name loads after login, so inGuild without a guild means "not known yet".
-		inGuild = bool(call(IsInGuild)),
-		guild = str((call(GetGuildInfo, "player"))),
-		title = positive(call(GetCurrentTitle)),
-		client = {
-			version = str(version),
-			build = str(build),
-			interface = num(interface),
-			locale = str(call(GetLocale)),
-		},
 	}
 end
 
@@ -90,21 +71,15 @@ ns.Collect.register({
 	id = "character",
 	events = {
 		"PLAYER_LEVEL_CHANGED",
-		"NEUTRAL_FACTION_SELECT_RESULT",
 		"ACTIVE_PLAYER_SPECIALIZATION_CHANGED",
-		"PLAYER_LOOT_SPEC_UPDATED",
 		"PLAYER_TALENT_UPDATE",
 		"PLAYER_PVP_TALENT_UPDATE",
 		"TRAIT_CONFIG_LIST_UPDATED",
 		"TRAIT_CONFIG_UPDATED",
 		"ACTIVE_COMBAT_CONFIG_CHANGED",
-		"PLAYER_GUILD_UPDATE",
-		"KNOWN_TITLES_UPDATE",
 	},
 	units = {
 		PLAYER_SPECIALIZATION_CHANGED = { "player" },
-		-- Also fires when the player picks another title.
-		UNIT_NAME_UPDATE = { "player" },
 	},
 	collect = collect,
 })

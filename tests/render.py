@@ -10,7 +10,8 @@ import sys
 
 from PIL import Image
 
-CELL, COLUMNS, ROWS = 4, 160, 24
+CELL, COLUMNS, ROWS = 4, 160, 24  # what a reader looks at; the addon uses less
+PART = 106
 
 # Writes the message to argv[1], then prints each frame as one line of cells, "101" per cell.
 LUA = r"""
@@ -19,10 +20,10 @@ for _, name in ipairs({ "util", "json", "codec" }) do
 	assert(loadfile("Core/" .. name .. ".lua"))("SeramateSync", ns)
 end
 local function send(id, path, rev, size)
-	-- Two bytes a letter, so the 1400-byte part boundaries can fall inside one.
+	-- Two bytes a letter, so the part boundaries can fall inside one. The dots shift them by a byte.
 	local names = {}
 	for i = 1, size do
-		names[i] = { name = "Кровавыйэльф" .. i, realm = "Blackmoore-Zerstörte Öde", note = '"\\\n' .. ("ж"):rep(60) }
+		names[i] = { name = "Кровавыйэльф" .. i, realm = "Blackmoore-Zerstörte Öde", note = '"\\\n' .. ("."):rep(i) .. ("ж"):rep(60) }
 	end
 	local message = ns.Json.encode({
 		v = 1, session = "9f3a01c2", section = "match", rev = rev, at = 1766600000, guid = "Player-1403-0A1B2C3D",
@@ -66,12 +67,12 @@ def render(cells, corrupt=None):
 
 def main():
     out = pathlib.Path(sys.argv[1])
-    long = encode(65535, out / "long.json", 1, 25)
-    short = encode(65535, out / "short.json", 2, 10)
+    long = encode(65535, out / "long.json", 1, 3)
+    short = encode(65535, out / "short.json", 2, 1)
     assert len(long) > len(short) > 1, "both messages need several parts, and different counts"
 
     message = (out / "long.json").read_bytes()
-    split = [i for i in range(1400, len(message), 1400) if message[i] & 0xC0 == 0x80]
+    split = [i for i in range(PART, len(message), PART) if message[i] & 0xC0 == 0x80]
     assert split, "no part boundary falls inside a character"
 
     for i, cells in enumerate(long, 1):
@@ -83,7 +84,7 @@ def main():
         image.point(lambda v: round(255 * ((20 + v * 200 // 255) / 255) ** 2)).save(out / f"gamma-{i}.png")
     for i, cells in enumerate(short, 1):
         render(cells).save(out / f"short-{i}.png")
-    render(long[0], corrupt=500).save(out / "corrupt.png")
+    render(long[0], corrupt=200).save(out / "corrupt.png")
     Image.new("RGB", (COLUMNS * CELL, ROWS * CELL)).save(out / "black.png")
     print(len(long), len(short))
 

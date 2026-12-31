@@ -11,7 +11,8 @@ Data only goes out. Frame kinds other than `1` are reserved for the inbound dire
 
 The strip sits at the top-left of the game's client area while frames are pending and is hidden otherwise.
 
-- One cell is 4×4 physical pixels. A row has 160 cells (640 px). A frame uses at most 24 rows (96 px).
+- One cell is 4×4 physical pixels. A row has 160 cells (640 px). A frame uses at most 24 rows (96 px); since 0.4.0 the
+  addon keeps to 2 rows (8 px) and splits what is longer.
 - Cells run left to right, then top to bottom. Unused cells in the last row are black.
 - A cell holds 3 bits: red is bit 2, green bit 1, blue bit 0. A channel is on at 128 or above.
 - Sample the centre of each cell.
@@ -26,12 +27,12 @@ Bits are packed most significant first into frames:
 | 4 | 2 | Message id, big-endian, wraps at 65536 |
 | 6 | 1 | Part, from 1 |
 | 7 | 1 | Number of parts |
-| 8 | 2 | Payload length, big-endian, at most 1400 |
+| 8 | 2 | Payload length, big-endian, at most 1400. The addon sends at most 106 |
 | 10 | n | Payload |
 | 10+n | 4 | Adler-32 over bytes 2 to 9+n, big-endian |
 
-There is no acknowledgement. Frames repeat, and `character` and `match` are sent again every five minutes, so a reader
-drops frames that fail the checksum and waits for the next pass.
+There is no acknowledgement. A change of `character` is shown once more after a minute, and then every 15 minutes, with
+the same message id. So a reader drops frames that fail the checksum, keeps the others, and waits for the next time.
 
 Join payloads of the same message id in part order, then decode the result: a part can end in the middle of
 a UTF-8 character. A part starts a new message if its id matches but its part count differs, or if it
@@ -49,9 +50,10 @@ UTF-8 JSON:
 - `session` changes on every login and `/reload`. `rev` counts changes to a section within a session.
 - `at` is when the section was collected, in Unix seconds.
 - `data` is the section's full state and replaces the previous one. Same `session`, `section` and `rev` means same data.
-- Sections `pvp`, `party`, `equipment` and `itemLevel` existed before 0.2.0, and `gear` before 0.3.0.
-- `place` is quiet: a change is shown in one pass and at most every 30 seconds, and it repeats after
-  loading screens, with the same `rev`, instead of every five minutes. A reader can miss one.
+- Sections `pvp`, `party`, `equipment` and `itemLevel` existed before 0.2.0, `gear` before 0.3.0, and `match`
+  before 0.4.0. What a match did to the rating is in the [saved scoreboards](#saved-scoreboards).
+- `place` is quiet: a change is shown only once and at most every 30 seconds, and it repeats after
+  loading screens, with the same `rev`, instead of every 15 minutes. A reader can miss one.
 - A field the game didn't provide is left out. Readers must accept missing and unknown fields.
 
 ## Sections
@@ -61,25 +63,23 @@ UTF-8 JSON:
 | Field | Type | Meaning |
 |---|---|---|
 | `guid`, `name` | string | |
-| `realm`, `realmNormalized` | string | Display name, and the form without spaces used in `Name-Realm` |
+| `realm` | string | Display name |
 | `region` | string | Region name as the game gives it |
-| `class`, `race`, `faction` | string | Tokens, not localized |
-| `classId`, `raceId`, `level` | number | |
-| `sex` | number | 2 male, 3 female |
-| `spec`, `role` | number, string | Current specialization id and its role |
-| `lootSpec` | number | Only when it is set to something else than the current spec |
+| `class` | string | Token, not localized. Only when there is no `spec` |
+| `level` | number | |
+| `spec` | number | Current specialization id |
 | `heroTalent` | number | Active hero talent tree id |
 | `loadout` | string | Talent import string of the applied build |
 | `pvpTalents` | array | Selected PvP talent ids, sorted |
-| `inGuild`, `guild` | boolean, string | `inGuild` without `guild` means the name hasn't loaded yet |
-| `title` | number | Current title id |
-| `client` | object | `version`, `build`, `interface`, `locale` |
+
+Before 0.4.0 it also had `realmNormalized`, `classId`, `race`, `raceId`, `sex`, `faction`, `role`, `lootSpec`, `inGuild`,
+`guild`, `title` and `client`, and `class` in any case.
 
 ### `place`
 
-Where the character is. A quiet section, read after a zone or subzone change and when the player stops moving. It isn't
-sent while the player moves or is in combat, an encounter, a keystone or a PvP match, so check `at` before calling it
-current.
+Where the character is. A quiet section, sent when the map, zone, subzone or instance is another one. The coordinates
+are those of that moment, or of the last loading screen: the player may have walked on since, so check `at` before
+calling them current. It isn't sent in combat, an encounter, a keystone or a PvP match.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -88,25 +88,10 @@ current.
 | `zone`, `subzone` | string | Localized names. `subzone` is left out where there is none |
 | `instance` | object | `id`, `type` (such as `arena`, `pvp`, `party`, `raid`, `scenario`) and localized `name`. Left out in the open world |
 
-### `match`
-
-What the last arena match did to the player's rating, sent when the match ends. Only the latest is repeated. A
-correction has the same `endedAt` and a higher `rev`. Everything else about a match is in the combat log, and in the
-[saved scoreboards](#saved-scoreboards). It is missing if the player left before the game showed the scores.
-
-| Field | Type | Meaning |
-|---|---|---|
-| `endedAt` | number | When the match ended, in Unix seconds. Identifies the match |
-| `players` | array | Only the player: `guid`, and after a rated match `rating` and `ratingChange` |
-
-`rating` is the one from before the match, as the game's results screen has it. Before 0.3.0 this section was the whole
-scoreboard, of battlegrounds too, with `mode`, `team`, `winner`, `teams`, and for everyone in `players` their name, class,
-spec, totals and ratings. Without `mode` a reader for that finds the rating change and nothing it could take for a result.
-
 ## Saved scoreboards
 
-The last arena matches are saved, for checking what was read from the combat log and for rating changes the strip didn't
-get across. The game writes the file, `WTF/Account/<account>/SavedVariables/SeramateSync.lua`, when it closes, logs out or
+The last arena matches are saved, for checking what was read from the combat log and for the rating
+change, which the log doesn't have. The game writes the file, `WTF/Account/<account>/SavedVariables/SeramateSync.lua`, when it closes, logs out or
 reloads.
 
 ```lua
@@ -125,13 +110,13 @@ SeramateSyncDB = {
 
 | Field | Type | Meaning |
 |---|---|---|
-| `endedAt` | number | As in [`match`](#match), and the same as `key`. A later reading of the same match replaces the entry |
+| `endedAt` | number | When the match ended, in Unix seconds. The same as `key`. A later reading of the same match replaces the entry |
 | `duration` | number | Seconds |
 | `map` | number | Instance id, as in the combat log's `ARENA_MATCH_START` |
 | `mode` | string | `2v2`, `3v3`, `shuffle`, or unrated: `skirmish`, `brawl`, `arena`. Rated with `arena` means that the team size wasn't known |
 | `winner` | number | Winning team, 0 or 1. Anything else is a draw. Not for `shuffle` |
 | `team` | number | The player's own team. Not for `shuffle` |
-| `rating`, `ratingChange` | number | The player's own, as in `match`. Only of rated matches |
+| `rating`, `ratingChange` | number | The player's own: the rating from before the match, as the game's results screen has it, and what the match did to it. Only of rated matches |
 | `players` | array | Everyone in the match, sorted by `guid`. Empty if the totals of any of them were secret |
 | `players[].guid` | string | |
 | `players[].spec` | number | Specialization id, left out when unknown |

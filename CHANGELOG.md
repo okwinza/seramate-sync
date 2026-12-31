@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0
+
+- The colored strip in the corner shows far less. It no longer blinks each time you stop moving, only when you enter
+  another zone or subzone and after loading screens.
+- It is never taller than 8 pixels. Before, it was about 50 for your character. What doesn't fit is shown in several
+  pictures one after the other, so your character takes about 0.8 seconds.
+- Less is sent about your character: guild, title, race, faction, loot spec and game version are gone. The
+  strip also stays away when those change.
+- What an arena match did to your rating is no longer on it. The app takes that from the addon's saved file, which the game
+  writes when you log out, `/reload` or exit.
+- Changes show once instead of three times, and once more after a minute. They repeat every 15 minutes instead of 5.
+
 ## 0.3.0
 
 - Keeps trying to read the scoreboard for as long as you are in the arena after a match, up to 30 seconds. Before, a match

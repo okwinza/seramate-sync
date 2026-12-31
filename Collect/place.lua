@@ -3,8 +3,8 @@ local _, ns = ...
 local Util = ns.Util
 local str, num, call, positive = Util.str, Util.num, Util.call, Util.positive
 
--- Where the character is. Read when the player stops and not while moving, and sent rarely: each time
--- shows the strip.
+-- Where the character is. Sent rarely, because each time shows the strip: when the zone or subzone is another
+-- one, with the coordinates at that moment, and not for every step in between.
 
 -- Percent of the map, as the game's own map addons show it.
 local function percent(value)
@@ -35,17 +35,24 @@ local function instance()
 	return { id = num(id), type = kind, name = str(name) }
 end
 
+local last -- what was read, and its key
+
+-- The same for two places that differ in the coordinates alone.
+local function keyOf(data)
+	local inside = data.instance or {}
+	return table.concat({ data.map or "", data.zone or "", data.subzone or "", inside.id or "", inside.type or "" }, "\n")
+end
+
 ns.Collect.register({
 	id = "place",
 	events = {
 		"ZONE_CHANGED",
 		"ZONE_CHANGED_INDOORS",
 		"ZONE_CHANGED_NEW_AREA",
-		"PLAYER_STOPPED_MOVING",
 	},
 	quiet = true,
 	rest = 30,
-	collect = function()
+	collect = function(isFresh)
 		local Map = C_Map or {}
 		local map = positive(call(Map.GetBestMapForUnit, "player"))
 		local x, y = coordinates(Map, map)
@@ -57,6 +64,13 @@ ns.Collect.register({
 			subzone = str(call(GetSubZoneText)),
 			instance = instance(),
 		}
-		return next(data) and data or nil
+		if not next(data) then
+			return nil
+		end
+		local key = keyOf(data)
+		if isFresh or not last or last.key ~= key then
+			last = { key = key, data = data }
+		end
+		return last.data
 	end,
 })
