@@ -9,6 +9,7 @@
 Core\util.lua
 Core\json.lua
 Core\codec.lua
+Core\packed.lua
 Core\strip.lua
 Core\collect.lua
 Collect\character.lua

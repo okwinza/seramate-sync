@@ -1,7 +1,7 @@
 -- The strip on a stub screen, read back by position and color, plus the codec's framing.
 -- Unpacks bits on its own: reusing Codec.cells here would hide its bugs.
 
-local CELL, COLUMNS, MAX_ROWS = 4, 160, 2
+local CELL, COLUMNS, MAX_ROWS, LEVEL = 1, 80, 8, 64
 
 local STUBBED = { "CreateFrame", "GetPhysicalScreenSize" }
 
@@ -56,9 +56,13 @@ return function(t)
 		return 2560, screenHeight
 	end
 
-	-- What a reader would sample: { [row] = { [column] = "101" } }, plus the number of rows lit.
+	local function lit(value)
+		return value == 0 and "0" or value == LEVEL / 255 and "1" or "?"
+	end
+
+	-- What a reader would sample: { [row] = { [column] = "101" } }, the number of rows and of cells drawn.
 	local function screen()
-		local cells, rows, broken = {}, 0, 0
+		local cells, rows, shown, broken = {}, 0, 0, 0
 		for _, texture in ipairs(textures) do
 			if texture.shown then
 				local column, row = texture.point[4] / CELL, -texture.point[5] / CELL
@@ -70,16 +74,16 @@ return function(t)
 					broken = broken + 1
 				end
 				cells[row] = cells[row] or {}
-				cells[row][column] = color[1] .. color[2] .. color[3]
-				rows = math.max(rows, row + 1)
+				cells[row][column] = lit(color[1]) .. lit(color[2]) .. lit(color[3])
+				rows, shown = math.max(rows, row + 1), shown + 1
 			end
 		end
-		return cells, rows, broken
+		return cells, rows, shown, broken
 	end
 
-	-- The first count bytes on screen, and whether every later cell is black.
+	-- The first count bytes on screen, then the rows and cells they take.
 	local function readBack(count)
-		local cells, rows, broken = screen()
+		local cells, rows, shown, broken = screen()
 		local bits = {}
 		for row = 0, rows - 1 do
 			for column = 0, COLUMNS - 1 do
@@ -91,7 +95,11 @@ return function(t)
 		for i = 1, count do
 			bytes[i] = tonumber(bits:sub(i * 8 - 7, i * 8), 2) or -1
 		end
-		return table.concat(bytes, ","), not bits:sub(count * 8 + 1):find("[^0]"), rows, broken
+		return table.concat(bytes, ","), rows, shown, broken
+	end
+
+	local function cellsOf(bytes)
+		return math.ceil(#bytes * 8 / 3)
 	end
 
 	assert(loadfile("Core/strip.lua"))("SeramateSync", ns)
@@ -107,9 +115,9 @@ return function(t)
 	end
 	local long = Codec.frame(258, 1, 1, table.concat(everyByte):rep(5))
 	Strip.show(long)
-	local got, black, rows, broken = readBack(#long)
+	local got, rows, shown, broken = readBack(#long)
 	eq("long frame reads back", got, table.concat(long, ","))
-	check("rest of the last row is black", black)
+	eq("nothing is drawn past the data", shown, cellsOf(long))
 	eq("long frame rows", rows, math.ceil(#long * 8 / 3 / COLUMNS))
 	eq("misplaced cells", broken, 0)
 
@@ -129,9 +137,9 @@ return function(t)
 
 	local short = Codec.frame(259, 1, 1, "short")
 	Strip.show(short)
-	got, black, rows = readBack(#short)
+	got, rows, shown = readBack(#short)
 	eq("short frame reads back", got, table.concat(short, ","))
-	check("short frame leaves no stale cells", black)
+	eq("short frame leaves no stale cells", shown, cellsOf(short))
 	eq("short frame rows", rows, 1)
 
 	Strip.show(long)
@@ -156,14 +164,14 @@ return function(t)
 	end
 	eq("Adler-32", checksum("Wikipedia"), "11E60398")
 
-	local message = ("0123456789"):rep(25) -- 250 bytes
+	local message = ("0123456789"):rep(50) -- 500 bytes
 	local parts = Codec.frames(0x1234, message)
 	eq("parts", #parts, 3)
 	local joined, sizes = "", {}
 	for i, bytes in ipairs(parts) do
 		local size = bytes[9] * 256 + bytes[10]
 		sizes[i] = size
-		eq("header of part " .. i, table.concat(bytes, ",", 1, 8), "199,83,1,1,18,52," .. i .. ",3")
+		eq("header of part " .. i, table.concat(bytes, ",", 1, 8), "199,83,2,1,18,52," .. i .. ",3")
 		eq("length of part " .. i, #bytes, 10 + size + 4)
 		eq("checksum of part " .. i, table.concat(bytes, ",", #bytes - 3),
 			table.concat({ Codec.checksum(bytes, 3, 10 + size) }, ","))
@@ -171,12 +179,12 @@ return function(t)
 			joined = joined .. string.char(bytes[k])
 		end
 	end
-	eq("part sizes", table.concat(sizes, ","), "106,106,38")
+	eq("part sizes", table.concat(sizes, ","), "226,226,48")
 	check("parts join to the message", joined == message)
-	eq("exact fit stays one part", #Codec.frames(1, ("x"):rep(106)), 1)
-	eq("one byte more makes two", #Codec.frames(1, ("x"):rep(107)), 2)
-	eq("longest message", #Codec.frames(1, ("x"):rep(106 * 255)), 255)
-	eq("too long", Codec.frames(1, ("x"):rep(106 * 255 + 1)), nil)
+	eq("exact fit stays one part", #Codec.frames(1, ("x"):rep(226)), 1)
+	eq("one byte more makes two", #Codec.frames(1, ("x"):rep(227)), 2)
+	eq("longest message", #Codec.frames(1, ("x"):rep(226 * 255)), 255)
+	eq("too long", Codec.frames(1, ("x"):rep(226 * 255 + 1)), nil)
 	eq("a full frame fills the strip and no more",
 		#Codec.cells(Codec.frame(1, 1, 1, ("x"):rep(Codec.MAX_PAYLOAD))), COLUMNS * MAX_ROWS)
 	eq("which is 8 pixels tall", Strip.MAX_ROWS * Strip.CELL, 8)

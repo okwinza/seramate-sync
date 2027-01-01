@@ -1,7 +1,7 @@
 # Seramate Sync
 
 [![CI](https://github.com/okwinza/seramate-sync/actions/workflows/ci.yml/badge.svg)](https://github.com/okwinza/seramate-sync/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/okwinza/seramate-sync)](https://github.com/okwinza/seramate-sync/releases/latest)
+[![Release](https://img.shields.io/github/v/release/okwinza/seramate-sync?sort=semver)](https://github.com/okwinza/seramate-sync/releases)
 
 World of Warcraft retail addon for the [Seramate](https://seramate.com) desktop app. It does three things:
 
@@ -14,7 +14,7 @@ The app needs only the first for your matches. The rest is a convenience, and ma
 
 ## Install
 
-1. Download `SeramateSync-<version>.zip` from the [latest release](https://github.com/okwinza/seramate-sync/releases/latest).
+1. Download `SeramateSync-<version>.zip` from the newest of the [releases](https://github.com/okwinza/seramate-sync/releases).
 2. Unzip it into `World of Warcraft/_retail_/Interface/AddOns/`.
 3. If the game is running, type `/reload`.
 
@@ -32,12 +32,12 @@ It stays on when you leave the arena. `/ssync log off` keeps the addon from chan
 
 ## How it works
 
-Addons can't use the network, so the addon draws its data as a small block of colored cells in the game window's
-top-left corner, at most 8 pixels tall. The app can read it while the game runs windowed or borderless, with nothing
-covering that corner. It shows:
+Addons can't use the network, so the addon draws its data as a small dark mark in the game window's top-left corner,
+at most 80 by 8 pixels. The app can read it while the game runs windowed or borderless, with nothing covering that
+corner. It shows, each time for a fifth of a second:
 
-- for about 0.8 seconds when your character changes, once more a minute later, and then every 15 minutes
-- for less than half a second when you enter another zone or subzone, at most every 30 seconds, and after loading screens
+- your character when it changes, once more a minute later, and then every 15 minutes
+- your location when you enter another zone or instance, at most every 30 seconds, and after loading screens
 
 Two things are saved to disk, in the addon's SavedVariables file: its settings, and each character's last 100 arena
 matches. Those have the arena, the result, your rating and what the match did to it, and for each player the game id
@@ -54,7 +54,7 @@ for now; the frame format has room for the other direction.
 - `Core/`: scheduling, encoding, the strip and combat logging
 - `Collect/`: one file per section of data
 - `docs/RESEARCH.md`: what else could be exported
-- `tools/reader.ps1`: prints what the strip shows as JSON. On Windows, run
+- `tools/reader.ps1`: prints what the strip shows as JSON, with the protocol's numbers for names. On Windows, run
   `powershell -ExecutionPolicy Bypass -File tools/reader.ps1`, then `/ssync now` in game.
 
 A section belongs here only if the app needs it while the game runs. To add one, create a file in `Collect/`
@@ -74,3 +74,8 @@ Checks:
 
 The tag runs CI, then builds the zip and publishes it as a GitHub release with those notes. The version comes
 from the tag, so no file needs editing. A tag with `alpha` or `beta` in its name becomes a pre-release.
+
+The addon and the app are released on their own. `deps.json` says the oldest app the addon works with: raise
+`minAppVersion` when a change needs a newer one. The app installs the newest release it is new enough for. A release
+is never marked as GitHub's "latest", which apps up to 0.36.3 install whatever it needs; that stays on 0.4.0.
+To withdraw a release, delete it or mark it as a pre-release.

@@ -3,8 +3,8 @@ local _, ns = ...
 local Util = ns.Util
 local str, num, call, positive = Util.str, Util.num, Util.call, Util.positive
 
--- Where the character is. Sent rarely, because each time shows the strip: when the zone or subzone is another
--- one, with the coordinates at that moment, and not for every step in between.
+-- Where the character is. Sent rarely, because each time shows the strip: when the zone or instance is another
+-- one and after loading screens, with the subzone and coordinates of that moment, not for every step in between.
 
 -- Percent of the map, as the game's own map addons show it.
 local function percent(value)
@@ -37,17 +37,15 @@ end
 
 local last -- what was read, and its key
 
--- The same for two places that differ in the coordinates alone.
+-- The same for two places that differ in the subzone and coordinates alone.
 local function keyOf(data)
 	local inside = data.instance or {}
-	return table.concat({ data.map or "", data.zone or "", data.subzone or "", inside.id or "", inside.type or "" }, "\n")
+	return table.concat({ data.map or "", data.zone or "", inside.id or "", inside.type or "" }, "\n")
 end
 
 ns.Collect.register({
 	id = "place",
 	events = {
-		"ZONE_CHANGED",
-		"ZONE_CHANGED_INDOORS",
 		"ZONE_CHANGED_NEW_AREA",
 	},
 	quiet = true,

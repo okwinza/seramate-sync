@@ -9,11 +9,11 @@ local Codec = {}
 ns.Codec = Codec
 
 Codec.MAGIC = { 0xC7, 0x53 }
-Codec.VERSION = 1
+Codec.VERSION = 2
 Codec.KIND_DATA = 1
 Codec.HEADER = 10
 Codec.TRAILER = 4
-Codec.MAX_PAYLOAD = 106 -- with header and trailer exactly two rows of the strip, 8 pixels
+Codec.MAX_PAYLOAD = 226 -- with header and trailer exactly the strip's eight rows
 Codec.MAX_PARTS = 255
 
 local floor = math.floor
@@ -86,7 +86,7 @@ function Codec.cells(bytes)
 	return cells
 end
 
--- Each channel fully on or off: pure primaries survive any gamma or contrast setting.
+-- Each channel lit or not. The strip decides how bright, and the app tells the two apart by its first cells.
 function Codec.color(cell)
 	return floor(cell / 4) % 2, floor(cell / 2) % 2, cell % 2
 end

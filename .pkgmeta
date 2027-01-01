@@ -3,6 +3,7 @@ package-as: SeramateSync
 # Repo-only files that must not ship inside the addon.
 ignore:
   - "*.md"
+  - deps.json
   - .github
   - .luacheckrc
   - docs

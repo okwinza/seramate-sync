@@ -10,11 +10,11 @@ local Sync = {
 }
 ns.Sync = Sync
 
-local Util, Json, Codec, Collect = ns.Util, ns.Json, ns.Codec, ns.Collect
+local Util, Json, Codec, Collect, Packed = ns.Util, ns.Json, ns.Codec, ns.Collect, ns.Packed
 
-local db, guid, session, messageId
+local db, guid, messageId
 local dirty = {}
-local current = {} -- section id -> { json, rev, at, frames }
+local current = {} -- section id -> { json, rev, frames }
 local problems = {} -- section id -> why the last collect gave nothing
 local again = {} -- section id -> true to send it even if it is the same
 local resting = {} -- section id -> timer that ends its rest
@@ -81,10 +81,8 @@ local function enqueue(id)
 end
 
 -- Made once for each change: with the same message id a reader can fill in later what it missed the first time.
-local function framesOf(id, entry)
-	local message = string.format(
-		'{"v":%d,"session":"%s","section":"%s","rev":%d,"at":%d,"guid":"%s","data":%s}',
-		Codec.VERSION, session, id, entry.rev, entry.at, guid, entry.json)
+local function framesOf(id, data)
+	local message = Packed.message(id, time(), guid, data)
 	messageId = (messageId + 1) % 65536
 	return Codec.frames(messageId, message)
 end
@@ -132,8 +130,8 @@ local function update(id)
 		return
 	end
 	again[id] = nil
-	local entry = { rev = (last and last.rev or 0) + (isSame and 0 or 1), at = time(), json = json }
-	entry.frames = framesOf(id, entry)
+	local entry = { rev = (last and last.rev or 0) + (isSame and 0 or 1), json = json }
+	entry.frames = framesOf(id, data)
 	if not entry.frames then
 		problems[id] = "too large for the strip"
 		return
@@ -268,7 +266,6 @@ function Sync.init()
 	db.settings = db.settings or { strip = true }
 	db.characters = nil -- data that versions before 0.2.0 saved
 	guid = UnitGUID("player")
-	session = string.format("%04x%04x", math.random(0, 65535), math.random(0, 65535))
 	messageId = math.random(0, 65535)
 	C_Timer.NewTicker(Sync.RESEND_SECONDS, Sync.resend)
 	C_Timer.NewTicker(Sync.RETRY_SECONDS, function()

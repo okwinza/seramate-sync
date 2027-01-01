@@ -8,9 +8,11 @@ local _, ns = ...
 local Strip = {}
 ns.Strip = Strip
 
-Strip.CELL = 4
-Strip.COLUMNS = 160
-Strip.MAX_ROWS = 2 -- readers take up to 24, but then players notice
+-- Players notice the strip, so it is as small and dark as the app can read: a mark of at most 80 by 8 pixels.
+Strip.CELL = 1
+Strip.COLUMNS = 80
+Strip.MAX_ROWS = 8 -- a whole frame
+Strip.LEVEL = 64 -- of 255: how bright a lit channel is
 
 local strip
 local textures = {}
@@ -60,13 +62,13 @@ function Strip.show(bytes)
 	applyScale() -- every time, as the window may have been resized
 
 	local cells = ns.Codec.cells(bytes)
-	local total = math.ceil(#cells / Strip.COLUMNS) * Strip.COLUMNS
+	local total, level = #cells, Strip.LEVEL / 255 -- the strip ends where the data does
 	for i = 1, total do
 		local texture = textures[i] or createCell(i)
-		local cell = cells[i] or 0
+		local cell = cells[i]
 		if drawn[i] ~= cell then
 			local r, g, b = ns.Codec.color(cell)
-			texture:SetColorTexture(r, g, b, 1)
+			texture:SetColorTexture(r * level, g * level, b * level, 1)
 			drawn[i] = cell
 		end
 		if i > visible then

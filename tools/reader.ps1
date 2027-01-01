@@ -51,6 +51,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace SeramateSync
 {
@@ -63,9 +64,9 @@ namespace SeramateSync
 
 	public static class Strip
 	{
-		public const int Cell = 4, Columns = 160, Rows = 24;
+		public const int Cell = 1, Columns = 80, Rows = 8;
 		public const int Width = Cell * Columns, Height = Cell * Rows;
-		const int Header = 10, Trailer = 4, MaxPayload = 1400;
+		const int Header = 10, Trailer = 4, MaxPayload = 226, Contrast = 24;
 
 		// Returns null when there is no strip in the image.
 		public static Frame Decode(Bitmap image)
@@ -74,8 +75,8 @@ namespace SeramateSync
 			if (columns < Columns || rows < 1) return Fail("image is smaller than the strip");
 
 			byte[] bytes = Unpack(image, rows);
-			if (bytes[0] != 0xC7 || bytes[1] != 0x53) return null;
-			if (bytes[2] != 1) return Fail("unknown version " + bytes[2]);
+			if (bytes == null || bytes[0] != 0xC7 || bytes[1] != 0x53) return null;
+			if (bytes[2] != 2) return Fail("unknown version " + bytes[2]);
 			if (bytes[3] != 1) return Fail("unknown kind " + bytes[3]);
 			int length = U16(bytes, 8);
 			if (length > MaxPayload || Header + length + Trailer > bytes.Length) return Fail("bad length " + length);
@@ -107,14 +108,25 @@ namespace SeramateSync
 			try
 			{
 				byte[] line = new byte[Width * 4];
-				int acc = 0, bits = 0, count = 0;
+				int acc = 0, bits = 0, count = 0, threshold;
+				// Halfway between the darkest and brightest channel of the first cells, which have lit and unlit ones.
+				Marshal.Copy(data.Scan0, line, 0, line.Length);
+				int low = 255, high = 0;
+				for (int i = 0; i < 8 * Cell * 4; i++)
+				{
+					if (i % 4 == 3) continue; // alpha
+					low = Math.Min(low, line[i]);
+					high = Math.Max(high, line[i]);
+				}
+				if (high - low < Contrast) return null;
+				threshold = low + (high - low + 1) / 2;
 				for (int row = 0; row < rows; row++)
 				{
 					Marshal.Copy(new IntPtr(data.Scan0.ToInt64() + (long)data.Stride * (row * Cell + Cell / 2)), line, 0, line.Length);
 					for (int column = 0; column < Columns; column++)
 					{
 						int at = (column * Cell + Cell / 2) * 4; // blue, green, red, alpha
-						acc = (acc << 3) | (line[at + 2] >= 128 ? 4 : 0) | (line[at + 1] >= 128 ? 2 : 0) | (line[at] >= 128 ? 1 : 0);
+						acc = (acc << 3) | (line[at + 2] >= threshold ? 4 : 0) | (line[at + 1] >= threshold ? 2 : 0) | (line[at] >= threshold ? 1 : 0);
 						bits += 3;
 						if (bits >= 8)
 						{
@@ -139,6 +151,62 @@ namespace SeramateSync
 			Frame frame = new Frame();
 			frame.Error = error;
 			return frame;
+		}
+	}
+
+	// A message as one line of JSON, with its numbers for names (docs/PROTOCOL.md). Only the CBOR the addon writes.
+	public static class Cbor
+	{
+		public static string ToJson(byte[] message)
+		{
+			StringBuilder json = new StringBuilder();
+			int at = 0;
+			Write(message, ref at, json);
+			if (at != message.Length) throw new FormatException("bytes left over");
+			return json.ToString();
+		}
+
+		static void Write(byte[] m, ref int at, StringBuilder json)
+		{
+			int kind = m[at] >> 5, small = m[at] & 31;
+			at++;
+			long n = small;
+			if (small > 26) throw new FormatException("not written by the addon");
+			if (small >= 24)
+			{
+				n = 0;
+				for (int i = 0; i < 1 << (small - 24); i++) n = n << 8 | m[at++];
+			}
+			if (kind == 0) { json.Append(n); return; }
+			if (kind == 2) { json.Append('"').Append(BitConverter.ToString(m, at, (int)n).Replace("-", "")).Append('"'); at += (int)n; return; }
+			if (kind == 3) { Quote(Encoding.UTF8.GetString(m, at, (int)n), json); at += (int)n; return; }
+			if (kind != 4 && kind != 5) throw new FormatException("not written by the addon");
+			json.Append(kind == 4 ? '[' : '{');
+			for (int i = 0; i < n; i++)
+			{
+				if (i > 0) json.Append(',');
+				if (kind == 5)
+				{
+					json.Append('"');
+					Write(m, ref at, json);
+					json.Append("\":");
+				}
+				Write(m, ref at, json);
+			}
+			json.Append(kind == 4 ? ']' : '}');
+		}
+
+		static void Quote(string text, StringBuilder json)
+		{
+			json.Append('"');
+			foreach (char c in text)
+			{
+				if (c == '"' || c == '\\') json.Append('\\').Append(c);
+				else if (c == '\n') json.Append("\\n");
+				else if (c < ' ') json.AppendFormat("\\u{0:x4}", (int)c);
+				else json.Append(c);
+			}
+			json.Append('"');
 		}
 	}
 
@@ -258,18 +326,21 @@ function Receive-Frame($frame) {
 	if ($null -eq $message) {
 		return
 	}
-	try {
-		$json = ConvertFrom-Json ([Text.Encoding]::UTF8.GetString($message))
-	} catch {
-		Write-Note "message $($frame.Id) is not JSON: $($_.Exception.Message)"
+	# The same message is shown again later; it is printed once.
+	if (-not $seen.Add([Convert]::ToBase64String($message))) {
 		return
 	}
-	if ($seen.Add("$($json.session)/$($json.section)/$($json.rev)")) {
-		# Raw bytes: the console's own encoding would mangle UTF-8 or prepend a BOM.
-		$stdout.Write($message, 0, $message.Length)
-		$stdout.WriteByte(10)
-		$stdout.Flush()
+	try {
+		$json = [SeramateSync.Cbor]::ToJson($message)
+	} catch {
+		Write-Note "message $($frame.Id) doesn't decode: $($_.Exception.Message)"
+		return
 	}
+	# Raw bytes: the console's own encoding would mangle UTF-8 or prepend a BOM.
+	$line = [Text.Encoding]::UTF8.GetBytes($json)
+	$stdout.Write($line, 0, $line.Length)
+	$stdout.WriteByte(10)
+	$stdout.Flush()
 }
 
 if ($TestImage) {

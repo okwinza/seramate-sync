@@ -35,17 +35,16 @@ return function(t)
 	position = { x = 0.6, y = 0.7 }
 	eq("a walk through the same subzone changes nothing", read(), OPEN)
 	GetSubZoneText = function() return "Coreway" end
-	local WALKED = '{"map":2339,"subzone":"Coreway","x":60,"y":70,"zone":"Dornogal"}'
-	eq("another subzone does", read(), WALKED)
+	eq("another subzone changes nothing either", read(), OPEN)
+	GetRealZoneText = function() return "Isle of Dorn" end
+	local WALKED = '{"map":2339,"subzone":"Coreway","x":60,"y":70,"zone":"Isle of Dorn"}'
+	eq("another zone does", read(), WALKED)
 	position = { x = 0.1, y = 0.2 }
 	eq("and keeps its first coordinates", read(), WALKED)
 	isFresh = true
-	eq("what is sent in any case is read anew", read(), '{"map":2339,"subzone":"Coreway","x":10,"y":20,"zone":"Dornogal"}')
-	local stops = false
-	for _, event in ipairs(section.events) do
-		stops = stops or event == "PLAYER_STOPPED_MOVING"
-	end
-	eq("stopping isn't an event", stops, false)
+	eq("what is sent in any case is read anew", read(), '{"map":2339,"subzone":"Coreway","x":10,"y":20,"zone":"Isle of Dorn"}')
+	GetRealZoneText = function() return "Dornogal" end
+	eq("only a new zone is an event", table.concat(section.events, " "), "ZONE_CHANGED_NEW_AREA")
 
 	where = { "Nagrand Arena", "arena", 0, "", 0, 0, false, 1505 }
 	position = nil

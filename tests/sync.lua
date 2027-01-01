@@ -1,6 +1,10 @@
 -- Drives the real scheduler and event wiring against a fake clock and client.
 return function(t)
 	local ns = t.ns
+	-- Readable here; how it is really written has tests of its own.
+	ns.Packed = { message = function(section, at, whose, data)
+		return string.format('{"section":"%s","at":%d,"guid":"%s","data":%s}', section, at, whose, ns.Json.encode(data))
+	end }
 	ns.Codec.MAX_PAYLOAD = 1400 -- most messages in one frame, which makes them easy to count
 	local now, timers, frames = 0, {}, {}
 	local combat, pvpMatch, dispatching = false, false, false
@@ -144,7 +148,7 @@ return function(t)
 	advance(20)
 	t.eq("once, the one section with data", #shown, 1)
 	t.check("message envelope", text(shown[1]):match(
-		'^{"v":1,"session":"%x+","section":"gear","rev":1,"at":1766600000,"guid":"Player%-1%-AB","data":{"ilvl":1}}$'))
+		'^{"section":"gear","at":1766600000,"guid":"Player%-1%-AB","data":{"ilvl":1}}$'))
 	t.check("strip is hidden afterwards", hidden > 0)
 	t.eq("data an older version saved is dropped", SeramateSyncDB.characters, nil)
 	t.eq("saved scoreboards stay", #SeramateSyncDB.scoreboards["Player-1-AB"], 1)
@@ -172,7 +176,6 @@ return function(t)
 	fire("ADDON_RESTRICTION_STATE_CHANGED", 3, 0)
 	advance(20)
 	t.eq("sent after the match", #shown, 1)
-	t.check("revision went up", text(shown[1]):find('"rev":2', 1, true))
 
 	shown = {}
 	gear = { ilvl = 3 }
@@ -268,7 +271,7 @@ return function(t)
 	fire("PLAYER_ENTERING_WORLD")
 	advance(20)
 	t.eq("a loading screen repeats it and nothing else", #shown, 1)
-	t.check("as the same revision", text(shown[1]):find('"rev":3,', 1, true) and played('"spot":6'))
+	t.check("as it was", played('"spot":6'))
 	SlashCmdList.SERAMATESYNC("off")
 	SlashCmdList.SERAMATESYNC("on")
 	advance(20)
@@ -353,7 +356,6 @@ return function(t)
 	table.sort(kept)
 	t.eq("only settings and scoreboards are saved", table.concat(kept, ","), "scoreboards,settings,v")
 
-	local oldSession = text(shown[1]):match('"session":"(%x+)"')
 	SeramateSyncDB.settings.strip = false
 	ns.Sync.init()
 	t.eq("settings survive a login", SeramateSyncDB.settings.strip, false)
@@ -361,7 +363,7 @@ return function(t)
 	shown, gear = {}, { ilvl = 10 }
 	fire("GEAR")
 	advance(20)
-	t.check("each login has its own session", oldSession and text(shown[#shown]):match('"session":"(%x+)"') ~= oldSession)
+	t.check("and it goes on after that", played('"ilvl":10'))
 
 	local printed = {}
 	local realPrint = print

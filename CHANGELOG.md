@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- The strip is now a small dark mark in the corner, at most 80 by 8 pixels, instead of a bright line of 640. Your
+  character is one picture of 0.2 seconds.
+- Your location is shown when you enter another zone or instance and after loading screens, no longer for every
+  subzone.
+- It needs Seramate app 0.36.4 or newer. The app installs it by itself once it is that new; older apps keep 0.4.0.
+
 ## 0.4.0
 
 - The colored strip in the corner shows far less. It no longer blinks each time you stop moving, only when you enter

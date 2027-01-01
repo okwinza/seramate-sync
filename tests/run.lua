@@ -1,7 +1,7 @@
 -- Runs under plain Lua 5.1 from the repo root: lua tests/run.lua
 -- Each suite gets its own namespace and stubs the game functions it needs.
 
-local SUITES = { "core", "strip", "character", "match", "place", "logging", "sync" }
+local SUITES = { "core", "strip", "packed", "character", "match", "place", "logging", "sync" }
 
 local passed, failed = 0, 0
 
@@ -10,7 +10,7 @@ for _, suite in ipairs(SUITES) do
 	local function load(path)
 		assert(loadfile(path))("SeramateSync", ns)
 	end
-	for _, name in ipairs({ "util", "json", "codec", "collect" }) do
+	for _, name in ipairs({ "util", "json", "codec", "packed", "collect" }) do
 		load("Core/" .. name .. ".lua")
 	end
 

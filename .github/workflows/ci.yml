@@ -15,6 +15,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: The app version it needs is one
+        run: jq -e '.minAppVersion | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")' deps.json
+
       - name: Install Lua + luacheck
         run: |
           sudo apt-get update

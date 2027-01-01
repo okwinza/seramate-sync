@@ -1,4 +1,4 @@
-# Seramate Sync protocol, version 1
+# Seramate Sync protocol, version 2
 
 WoW addons have no network access, so Seramate Sync draws its data on the screen, and the desktop app captures the
 game window's top-left corner. This is the only live channel. Apart from the addon's settings and
@@ -9,25 +9,28 @@ Data only goes out. Frame kinds other than `1` are reserved for the inbound dire
 
 ## Strip
 
-The strip sits at the top-left of the game's client area while frames are pending and is hidden otherwise.
+The strip sits at the top-left of the game's client area while frames are pending and is hidden otherwise. It is made
+as small and dark as a reader can still make out.
 
-- One cell is 4×4 physical pixels. A row has 160 cells (640 px). A frame uses at most 24 rows (96 px); since 0.4.0 the
-  addon keeps to 2 rows (8 px) and splits what is longer.
-- Cells run left to right, then top to bottom. Unused cells in the last row are black.
-- A cell holds 3 bits: red is bit 2, green bit 1, blue bit 0. A channel is on at 128 or above.
-- Sample the centre of each cell.
+- One cell is one physical pixel. A row has 80 cells. A frame uses at most 8 rows, so a mark of 80×8 pixels.
+- Cells run left to right, then top to bottom. Nothing is drawn past a frame's last cell: the game shows there.
+- A cell holds 3 bits: red is bit 2, green bit 1, blue bit 0. The addon draws a lit channel at 64 of 255, an unlit one
+  at 0.
+- The game's brightness and gamma settings move both, so a reader takes the darkest and brightest channel among the
+  first 8 cells, which have lit and unlit ones, and calls a channel lit from halfway between them. Closer than 24 apart,
+  there is no strip.
 
 Bits are packed most significant first into frames:
 
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 2 | Magic `C7 53` |
-| 2 | 1 | Protocol version, `1` |
+| 2 | 1 | Protocol version, `2` |
 | 3 | 1 | Kind, `1` = data |
 | 4 | 2 | Message id, big-endian, wraps at 65536 |
 | 6 | 1 | Part, from 1 |
 | 7 | 1 | Number of parts |
-| 8 | 2 | Payload length, big-endian, at most 1400. The addon sends at most 106 |
+| 8 | 2 | Payload length, big-endian, at most 226 |
 | 10 | n | Payload |
 | 10+n | 4 | Adler-32 over bytes 2 to 9+n, big-endian |
 
@@ -37,56 +40,56 @@ the same message id. So a reader drops frames that fail the checksum, keeps the 
 Join payloads of the same message id in part order, then decode the result: a part can end in the middle of
 a UTF-8 character. A part starts a new message if its id matches but its part count differs, or if it
 differs from the same part received earlier. Ids start at a random number after each login or `/reload`, so
-discard incomplete messages after two minutes and drop anything that isn't valid JSON.
+discard incomplete messages after two minutes and drop anything that doesn't decode.
 
 ## Message
 
-UTF-8 JSON:
+CBOR (RFC 8949), with numbers for names so that it fits one frame:
 
-```json
-{"v":1,"session":"9f3a01c2","section":"character","rev":3,"at":1766600000,"guid":"Player-1403-0A1B2C3D","data":{}}
+```
+[section, at, guid, {field: value, ...}]
 ```
 
-- `session` changes on every login and `/reload`. `rev` counts changes to a section within a session.
+- `section` is 1 for [`character`](#character), 2 for [`place`](#place).
 - `at` is when the section was collected, in Unix seconds.
-- `data` is the section's full state and replaces the previous one. Same `session`, `section` and `rev` means same data.
-- Sections `pvp`, `party`, `equipment` and `itemLevel` existed before 0.2.0, `gear` before 0.3.0, and `match`
-  before 0.4.0. What a match did to the rating is in the [saved scoreboards](#saved-scoreboards).
+- `guid` is the character playing. `Player-1403-0A1B2C3D` is 8 bytes: the number and the id, 4 bytes each. A GUID that
+  wouldn't come back the same from that is text.
+- The map has the section's full state and replaces the previous one. Its keys are the numbers below. A number never
+  gets another meaning. A field the game didn't provide is left out. Readers must accept missing and unknown fields.
 - `place` is quiet: a change is shown only once and at most every 30 seconds, and it repeats after
-  loading screens, with the same `rev`, instead of every 15 minutes. A reader can miss one.
-- A field the game didn't provide is left out. Readers must accept missing and unknown fields.
+  loading screens instead of every 15 minutes. A reader can miss one.
+
+The addons up to 0.4.0 drew version 1: cells of 4×4 pixels, 160 in a row, in full colour, with JSON. The app still
+reads it; this file's history describes it.
 
 ## Sections
 
 ### `character`
 
-| Field | Type | Meaning |
-|---|---|---|
-| `guid`, `name` | string | |
-| `realm` | string | Display name |
-| `region` | string | Region name as the game gives it |
-| `class` | string | Token, not localized. Only when there is no `spec` |
-| `level` | number | |
-| `spec` | number | Current specialization id |
-| `heroTalent` | number | Active hero talent tree id |
-| `loadout` | string | Talent import string of the applied build |
-| `pvpTalents` | array | Selected PvP talent ids, sorted |
-
-Before 0.4.0 it also had `realmNormalized`, `classId`, `race`, `raceId`, `sex`, `faction`, `role`, `lootSpec`, `inGuild`,
-`guild`, `title` and `client`, and `class` in any case.
+| Key | Field | Type | Meaning |
+|---|---|---|---|
+| 1 | `name` | text | |
+| 2 | `realm` | text | Display name |
+| 3 | `region` | text | Region name as the game gives it |
+| 4 | `level` | number | |
+| 5 | `spec` | number | Current specialization id |
+| 6 | `heroTalent` | number | Active hero talent tree id |
+| 7 | `loadout` | bytes or text | Talent import string of the applied build. As bytes: its length in letters, then 6 bits a letter of `A–Za–z0–9+/`, the last byte filled with zeros. One that can't be written so is text |
+| 8 | `pvpTalents` | list | Selected PvP talent ids, sorted |
+| 9 | `class` | text | Token, not localized. Only when there is no `spec` |
 
 ### `place`
 
-Where the character is. A quiet section, sent when the map, zone, subzone or instance is another one. The coordinates
-are those of that moment, or of the last loading screen: the player may have walked on since, so check `at` before
-calling them current. It isn't sent in combat, an encounter, a keystone or a PvP match.
+Where the character is. A quiet section, sent when the map, zone or instance is another one as a new zone is entered,
+and after loading screens. The subzone and coordinates are those of that moment: the player may have walked on since,
+so check `at` before calling them current. It isn't sent in combat, an encounter, a keystone or a PvP match.
 
-| Field | Type | Meaning |
-|---|---|---|
-| `map` | number | `uiMapID` of the best map for the player |
-| `x`, `y` | number | Percent of that map, to one decimal. Both or neither; the game gives none in instances |
-| `zone`, `subzone` | string | Localized names. `subzone` is left out where there is none |
-| `instance` | object | `id`, `type` (such as `arena`, `pvp`, `party`, `raid`, `scenario`) and localized `name`. Left out in the open world |
+| Key | Field | Type | Meaning |
+|---|---|---|---|
+| 1 | `map` | number | `uiMapID` of the best map for the player |
+| 2, 3 | `x`, `y` | number | Percent of that map, in tenths. Both or neither; the game gives none in instances |
+| 4, 5 | `zone`, `subzone` | text | Localized names. `subzone` is left out where there is none |
+| 6 | `instance` | map | 1 `id`, 2 `type` (such as `arena`, `pvp`, `party`, `raid`, `scenario`), 3 localized `name`. Left out in the open world |
 
 ## Saved scoreboards
 
