@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+
+- The saved scoreboards of rated matches have every player's rating and what the match did to it, not only yours.
+
 ## 0.5.0
 
 - The strip is now a small dark mark in the corner, at most 80 by 8 pixels, instead of a bright line of 640. Your

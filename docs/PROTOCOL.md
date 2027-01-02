@@ -125,8 +125,10 @@ SeramateSyncDB = {
 | `players[].spec` | number | Specialization id, left out when unknown |
 | `players[].damage`, `.healing` | number | |
 | `players[].rounds` | number | Rounds won, in `shuffle` |
+| `players[].rating`, `.ratingChange` | number | As `rating` and `ratingChange` above, for each player. Only of rated matches, and left out where the game didn't tell |
 
 - Every match in an arena instance is saved: rated, shuffle, skirmish, brawl and war game. Battlegrounds are not.
 - Except when the player leaves before either their own rating change or everyone's totals can be read.
+- Before 0.6.0 `players[]` had no `rating` and `ratingChange`.
 - Before 0.3.0 there were only `endedAt`, `map` and `players` with `guid`, `spec`, `damage` and `healing`.
 - It doesn't depend on the strip being on.
