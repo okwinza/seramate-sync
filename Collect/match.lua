@@ -142,15 +142,17 @@ local function ownRating(rows)
 	return nil
 end
 
-local function savedPlayers(rows, mode)
+local function savedPlayers(match)
 	local players = Json.array()
-	for index, row in ipairs(rows) do
+	for index, row in ipairs(match.rows or {}) do
 		players[index] = {
 			guid = row.guid,
 			spec = row.spec,
 			damage = row.damage,
 			healing = row.healing,
-			rounds = mode == "shuffle" and row.rounds or nil,
+			rounds = match.mode == "shuffle" and row.rounds or nil,
+			rating = match.isRated and row.rating or nil,
+			ratingChange = match.isRated and row.ratingChange or nil,
 		}
 	end
 	return players
@@ -169,7 +171,7 @@ local function toSave(match)
 		team = not isShuffle and match.team or nil,
 		rating = own.rating,
 		ratingChange = own.ratingChange,
-		players = savedPlayers(match.rows or {}, match.mode),
+		players = savedPlayers(match),
 	}
 end
 
@@ -197,6 +199,8 @@ local function stopRetrying()
 	end
 end
 
+local KEPT = { "spec", "rounds", "rating", "ratingChange" }
+
 -- What an earlier reading knew stays, if this one lacks it.
 local function keepKnown(rows, before)
 	local known = {}
@@ -205,7 +209,9 @@ local function keepKnown(rows, before)
 	end
 	for _, row in ipairs(rows) do
 		local old = known[row.guid] or {}
-		row.spec, row.rounds = row.spec or old.spec, row.rounds or old.rounds
+		for _, key in ipairs(KEPT) do
+			row[key] = row[key] or old[key]
+		end
 	end
 	return rows
 end
@@ -219,9 +225,13 @@ local function readMode(match, rows)
 	match.team = match.team or num(call(GetBattlefieldArenaFaction))
 end
 
-local function hasRounds(rows)
-	for _, row in ipairs(rows) do
-		if not row.rounds then
+-- Whether every player has what this kind of match has for each of them.
+local function hasEach(match)
+	for _, row in ipairs(match.rows) do
+		if match.mode == "shuffle" and not row.rounds then
+			return false
+		end
+		if match.isRated and not (row.rating and row.ratingChange) then
 			return false
 		end
 	end
@@ -229,7 +239,7 @@ local function hasRounds(rows)
 end
 
 local function isDone(match)
-	return match.rows and match.own and (match.mode ~= "shuffle" or hasRounds(match.rows))
+	return match.rows and match.own and hasEach(match)
 end
 
 local function read()

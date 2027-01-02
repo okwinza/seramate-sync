@@ -99,8 +99,10 @@ return function(t)
 	t.eq("saved key", saved()[1].key, 1000)
 	t.eq("saved whole, without names", newest(),
 		'{"duration":245,"endedAt":1000,"map":1505,"mode":"2v2","players":['
-		.. '{"damage":5,"guid":"P-1","healing":6,"spec":64},{"damage":5,"guid":"P-2","healing":6,"spec":64},'
-		.. '{"damage":5,"guid":"P-3","healing":6},{"damage":5,"guid":"P-4","healing":6,"spec":64}],'
+		.. '{"damage":5,"guid":"P-1","healing":6,"rating":2400,"ratingChange":-12,"spec":64},'
+		.. '{"damage":5,"guid":"P-2","healing":6,"rating":2400,"ratingChange":-12,"spec":64},'
+		.. '{"damage":5,"guid":"P-3","healing":6,"rating":2400,"ratingChange":-12},'
+		.. '{"damage":5,"guid":"P-4","healing":6,"rating":2400,"ratingChange":-12,"spec":64}],'
 		.. '"rating":2400,"ratingChange":-12,"team":1,"winner":1}')
 	t.eq("then it stops trying", ticker.left, 0)
 
@@ -133,8 +135,10 @@ return function(t)
 	fire("PLAYER_LEAVING_WORLD")
 	now, all[2].ratingChange = 2500, SECRET
 	fire("PVP_MATCH_COMPLETE", 0, 100)
-	t.check("totals are saved without the rating", newest():find('"guid":"P-3"', 1, true)
-		and not newest():find("rating", 1, true))
+	t.check("totals are saved without the player's own rating", newest():find('"guid":"P-3"', 1, true)
+		and not newest():find('],"rating"', 1, true))
+	t.check("a secret number is left out of the row too",
+		newest():find('"guid":"P-1","healing":6,"rating":2400,"spec":64', 1, true))
 	all[2].ratingChange = 11
 	fire("PLAYER_LEAVING_WORLD")
 	t.check("the last look is as the player leaves", newest():find('"ratingChange":11', 1, true))
@@ -142,7 +146,8 @@ return function(t)
 
 	now, played = 3000, "shuffle"
 	fire("PVP_MATCH_COMPLETE", 0, 600)
-	t.check("a shuffle has everyone's rounds", newest():find('"guid":"P-2","healing":6,"rounds":3', 1, true)
+	t.check("a shuffle has everyone's rounds",
+		newest():find('"guid":"P-2","healing":6,"rating":2400,"ratingChange":-12,"rounds":3', 1, true)
 		and newest():find('"mode":"shuffle"', 1, true))
 	t.check("and no winner, which means nothing there", not newest():find("winner", 1, true)
 		and not newest():find("team", 1, true))
@@ -162,6 +167,32 @@ return function(t)
 	played = "nothing the game remembers"
 	fire("PLAYER_LEAVING_WORLD")
 	t.eq("leaving takes nothing away", newest(), whole)
+
+	-- Everyone's rating and change are their own, and are waited for like the rounds.
+	fire("PLAYER_LEAVING_WORLD")
+	now, played = 3700, "rated"
+	all[3].rating, all[3].ratingChange = 2100, SECRET
+	all[4].rating, all[4].ratingChange = nil, nil
+	fire("PVP_MATCH_COMPLETE", 0, 100)
+	t.check("still trying for the others' ratings", ticker.left > 0)
+	t.check("what can be read of them is saved", newest():find('"guid":"P-3","healing":6,"rating":2100}', 1, true)
+		and newest():find('"guid":"P-2","healing":6,"spec":64}', 1, true))
+	all[3].ratingChange = 0
+	all[4].rating, all[4].ratingChange = 1990, 14
+	tick()
+	t.check("and the rest follows", ticker.left == 0
+		and newest():find('"guid":"P-3","healing":6,"rating":2100,"ratingChange":0', 1, true)
+		and newest():find('"rating":1990,"ratingChange":14', 1, true))
+	whole = newest()
+	for _, row in ipairs(all) do
+		if row.guid ~= "P-1" then
+			row.rating, row.ratingChange = SECRET, nil
+		end
+	end
+	fire("UPDATE_BATTLEFIELD_SCORE")
+	t.eq("a later reading without them takes nothing away", newest(), whole)
+	for _, row in ipairs(all) do row.rating, row.ratingChange = 2400, -12 end
+	fire("PLAYER_LEAVING_WORLD")
 
 	now, played = 4000, "skirmish"
 	fire("PVP_MATCH_COMPLETE", 0, 600)

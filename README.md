@@ -41,7 +41,7 @@ corner. It shows, each time for a fifth of a second:
 
 Two things are saved to disk, in the addon's SavedVariables file: its settings, and each character's last 100 arena
 matches. Those have the arena, the result, your rating and what the match did to it, and for each player the game id
-(GUID), spec, damage, healing and rounds won, but no names. The game writes the file when you log out, `/reload` or exit.
+(GUID), spec, damage, healing, rounds won and, in rated matches, rating and what the match did to it, but no names. The game writes the file when you log out, `/reload` or exit.
 
 Nothing is read or shown in combat, encounters, keystones or PvP matches. Changes wait until they end.
 
